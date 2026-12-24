@@ -540,10 +540,6 @@ const SPIRIT_GAIN_CONFIG = {
 };
 const SPIRIT_GAIN_RATE_SCALE = 0.5;
 const CPU_CATCH_DURATION_SCALE = 1.2;
-const STANDARD_COURT_BACKGROUND_SRC = "assets/courts/standard-court.png";
-const STANDARD_COURT_BACKGROUND_CROP = { x: 0, y: 112, w: 1538, h: 769 };
-const STANDARD_COURT_BACKGROUND_IMAGE = new Image();
-STANDARD_COURT_BACKGROUND_IMAGE.src = STANDARD_COURT_BACKGROUND_SRC;
 
 const GAME_CONFIG = {
   width: 1440,
@@ -630,6 +626,7 @@ class DodgeballGame {
   constructor() {
     this.canvas = document.getElementById("gameCanvas");
     this.context = this.canvas.getContext("2d");
+    this.fieldRenderer = new FieldRenderer();
     this.input = new InputManager();
     this.state = "pressStart";
     this.gameMode = "single";
@@ -705,6 +702,7 @@ class DodgeballGame {
     this.heldBallWatchdog = { ownerId: null, timer: 0 };
     this.message = "READY";
     this.setupMatch();
+    this.fieldRenderer.prepareSchool(this);
     requestAnimationFrame((time) => this.loop(time));
   }
 
@@ -725,19 +723,15 @@ class DodgeballGame {
 
   drawTitleBackgroundImage() {
     const image = this.titleBackgroundImage;
-    if (!image || !image.complete || image.naturalWidth <= 0 || image.naturalHeight <= 0) {
-      this.drawMenuBackground();
+    if (!image?.complete || !image.naturalWidth) {
+      this.context.fillStyle = "#0b142b";
+      this.context.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
       return;
     }
-    const context = this.context;
-    const scale = Math.max(GAME_CONFIG.width / image.naturalWidth, GAME_CONFIG.height / image.naturalHeight);
-    const drawWidth = image.naturalWidth * scale;
-    const drawHeight = image.naturalHeight * scale;
-    const x = (GAME_CONFIG.width - drawWidth) * 0.5;
-    const y = (GAME_CONFIG.height - drawHeight) * 0.5;
-    context.drawImage(image, x, y, drawWidth, drawHeight);
-    context.fillStyle = "rgba(0, 0, 0, 0.18)";
-    context.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
+    // Keep both castles and the airborne ball in frame on the wide canvas.
+    const width = GAME_CONFIG.width;
+    const height = width * image.naturalHeight / image.naturalWidth;
+    this.context.drawImage(image, 0, (GAME_CONFIG.height - height) * 0.35, width, height);
   }
 
   createAudioState() {
@@ -8101,7 +8095,6 @@ class DodgeballGame {
     }
     if (this.state === "modeSelect") {
       this.drawModeSelect();
-      this.drawModeSelectOverlay();
       this.drawGamepadButtonMonitor();
       return;
     }
@@ -8128,8 +8121,7 @@ class DodgeballGame {
     context.translate(view.offsetX, view.offsetY);
     context.scale(view.scale, view.scale);
     context.translate(-view.x, -view.y);
-    this.drawBackground();
-    this.drawCourt();
+    this.drawBackground(view);
     this.drawCounterReadyEffects(context);
     this.drawHellfireZones(context);
     this.drawMeteorLavaZones(context);
@@ -8143,6 +8135,9 @@ class DodgeballGame {
       const by = b instanceof Ball ? b.y : b.y;
       return ay - by;
     });
+    const winner = this.state === "gameOver"
+      ? (this.rightTeam.some(p => p.role === "inner" && p.hp > 0) ? "right" : "left")
+      : null;
 
     for (const item of drawables) {
       if (item instanceof Ball) {
@@ -8156,7 +8151,12 @@ class DodgeballGame {
           item === passTarget,
           item === shootTarget,
           SHOW_HITBOXES,
-          view.renderScaleCompensation
+          view.renderScaleCompensation,
+          (this.pendingThrow?.actor === item && this.pendingThrow.specialType) ||
+            (this.ball?.thrower === item && this.ball.specialShotType && item.state === "throwing"),
+          winner ? (winner === item.team ? "victory" : "defeat")
+            : this.chargingThrow?.actor === item ? "windup"
+            : this.pendingThrow?.actor === item && this.pendingThrow.anticipation ? "special" : null
         );
       }
     }
@@ -8191,48 +8191,11 @@ class DodgeballGame {
   }
 
   drawPressStart() {
-    const context = this.context;
-    const centerX = GAME_CONFIG.width * 0.5;
-    const centerY = GAME_CONFIG.height * 0.5;
-    const pulse = 0.62 + Math.sin(performance.now() / 420) * 0.38;
-    context.save();
-    context.fillStyle = "#000";
-    context.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
-    context.textAlign = "center";
-    context.textBaseline = "middle";
-    context.font = "bold 54px Arial, sans-serif";
-    context.fillStyle = `rgba(255, 255, 255, ${0.55 + pulse * 0.45})`;
-    context.fillText("PRESS BUTTON", centerX, centerY);
-    context.restore();
+    GameUi.title(this);
   }
 
   drawOpeningCountdownOverlay() {
-    if ((this.openingCountdownTimer || 0) <= 0 && (this.openingGoTimer || 0) <= 0) return;
-    const context = this.context;
-    const centerX = GAME_CONFIG.width * 0.5;
-    const centerY = GAME_CONFIG.height * 0.5;
-    const number = (this.openingCountdownTimer || 0) > 0
-      ? Math.max(1, Math.ceil(this.openingCountdownTimer))
-      : 0;
-    const pulse = 0.92 + Math.sin(performance.now() / 90) * 0.06;
-
-    context.save();
-    context.textAlign = "center";
-    context.textBaseline = "middle";
-    context.fillStyle = "rgba(0,0,0,0.22)";
-    context.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
-    context.translate(centerX, centerY - 18);
-    context.scale(pulse, pulse);
-    context.font = "bold 136px Arial, sans-serif";
-    context.lineJoin = "round";
-    context.lineWidth = 16;
-    context.strokeStyle = "rgba(38,50,65,0.92)";
-    context.fillStyle = number === 0 ? "#fff4a8" : "#fff7df";
-    context.shadowColor = number === 0 ? "#ffef7a" : "#9fdcff";
-    context.shadowBlur = number === 0 ? 30 : 18;
-    context.strokeText(String(number), 0, 0);
-    context.fillText(String(number), 0, 0);
-    context.restore();
+    GameUi.countdown(this);
   }
 
   drawSpecialShotTargetWarning(context) {
@@ -8310,411 +8273,8 @@ class DodgeballGame {
     context.restore();
   }
 
-  drawModeSelectOverlay() {
-    const context = this.context;
-    const centerX = GAME_CONFIG.width * 0.5;
-    const audioStatus = this.audio?.supported
-      ? this.audio.enabled ? "ON" : "OFF"
-      : "未対応";
-
-    context.save();
-    context.textAlign = "center";
-    context.font = "18px Meiryo, sans-serif";
-    context.fillStyle = this.audio?.enabled ? "#fff7df" : "#ffd0d0";
-    context.fillText(`音声: ${audioStatus} / ボタン0で切替`, centerX, 555);
-
-    context.textAlign = "right";
-    context.font = "14px Meiryo, sans-serif";
-    context.fillStyle = "rgba(255,247,223,0.78)";
-    context.fillText(`最終更新: ${LAST_UPDATED_AT}`, GAME_CONFIG.width - 18, GAME_CONFIG.height - 18);
-    context.restore();
-  }
-
   drawModeSelect() {
-    const context = this.context;
-    const centerX = GAME_CONFIG.width * 0.5;
-    this.drawTitleBackgroundImage();
-    context.save();
-    context.textAlign = "center";
-    context.fillStyle = "#fff7df";
-    context.strokeStyle = "#27324a";
-    context.lineWidth = 6;
-    context.font = "bold 58px Meiryo, sans-serif";
-    context.strokeText("ぶっとびドッジーズ", centerX, 155);
-    context.fillText("ぶっとびドッジーズ", centerX, 155);
-
-    const modes = [
-      { label: "一人用", note: "1P vs CPU" },
-      { label: "二人用", note: "1P vs 2P" },
-      { label: "観戦", note: "CPU vs CPU" }
-    ];
-    for (let i = 0; i < modes.length; i += 1) {
-      const x = 310 + i * 410;
-      const selected = this.modeIndex === i;
-      context.fillStyle = selected ? "rgba(255,244,168,0.95)" : "rgba(255,255,255,0.78)";
-      context.strokeStyle = selected ? "#263241" : "rgba(38,50,65,0.45)";
-      context.lineWidth = selected ? 6 : 3;
-      this.roundRect(context, x - 140, 275, 280, 140, 8);
-      context.fill();
-      context.stroke();
-      context.fillStyle = "#263241";
-      context.font = "bold 34px Meiryo, sans-serif";
-      context.fillText(modes[i].label, x, 332);
-      context.font = "20px Meiryo, sans-serif";
-      context.fillText(modes[i].note, x, 374);
-    }
-
-    const oneOnOneModes = this.getModeOptions().slice(3);
-    for (let i = 0; i < oneOnOneModes.length; i += 1) {
-      const optionIndex = i + 3;
-      const mode = oneOnOneModes[i];
-      const selected = this.modeIndex === optionIndex;
-      context.fillStyle = selected ? "rgba(255,244,168,0.95)" : "rgba(255,255,255,0.78)";
-      context.strokeStyle = selected ? "#263241" : "rgba(38,50,65,0.45)";
-      context.lineWidth = selected ? 6 : 3;
-      this.roundRect(context, mode.x - 140, mode.y - 58, 280, 112, 8);
-      context.fill();
-      context.stroke();
-      context.fillStyle = "#263241";
-      context.font = "bold 34px Meiryo, sans-serif";
-      context.fillText(mode.label, mode.x, mode.y - 8);
-      context.font = "20px Meiryo, sans-serif";
-      context.fillText(mode.note, mode.x, mode.y + 30);
-    }
-
-    context.fillStyle = "#fff7df";
-    context.font = "20px Meiryo, sans-serif";
-    context.fillText("左右で選択 / ボタン2で決定", centerX, 590);
-    context.restore();
-  }
-
-  drawModeSelect() {
-    const context = this.context;
-    const centerX = GAME_CONFIG.width * 0.5;
-    this.drawTitleBackgroundImage();
-    context.save();
-    context.textAlign = "center";
-    context.fillStyle = "#fff7df";
-    context.strokeStyle = "#27324a";
-    context.lineWidth = 6;
-    context.font = "bold 58px Meiryo, sans-serif";
-    context.strokeText("ぶっとびドッジーズ", centerX, 142);
-    context.fillText("ぶっとびドッジーズ", centerX, 142);
-
-    const columns = [
-      { label: "チーム対戦", x: 430 },
-      { label: "1 on 1", x: 1010 }
-    ];
-    const grid = this.getModeGridPosition();
-    for (let column = 0; column < columns.length; column += 1) {
-      const selectedColumn = grid.category === column;
-      const panelX = columns[column].x - 190;
-      context.fillStyle = selectedColumn ? "rgba(255,244,168,0.24)" : "rgba(255,255,255,0.12)";
-      context.strokeStyle = selectedColumn ? "rgba(255,244,168,0.92)" : "rgba(255,255,255,0.32)";
-      context.lineWidth = selectedColumn ? 5 : 3;
-      this.roundRect(context, panelX, 214, 380, column === 0 ? 384 : 500, 10);
-      context.fill();
-      context.stroke();
-
-      context.fillStyle = selectedColumn ? "#fff4a8" : "#fff7df";
-      context.strokeStyle = "#27324a";
-      context.lineWidth = 4;
-      context.font = "bold 36px Meiryo, sans-serif";
-      context.strokeText(columns[column].label, columns[column].x, 260);
-      context.fillText(columns[column].label, columns[column].x, 260);
-    }
-
-    const modes = this.getModeOptions();
-    for (let i = 0; i < modes.length; i += 1) {
-      const mode = modes[i];
-      const selected = this.modeIndex === i;
-      context.fillStyle = selected ? "rgba(255,244,168,0.96)" : "rgba(255,255,255,0.8)";
-      context.strokeStyle = selected ? "#263241" : "rgba(38,50,65,0.5)";
-      context.lineWidth = selected ? 6 : 3;
-      const buttonWidth = mode.w || 300;
-      const buttonHeight = mode.h || 76;
-      this.roundRect(context, mode.x - buttonWidth / 2, mode.y - buttonHeight / 2, buttonWidth, buttonHeight, 8);
-      context.fill();
-      context.stroke();
-      context.fillStyle = "#263241";
-      context.font = `bold ${buttonHeight < 70 ? 24 : 30}px Meiryo, sans-serif`;
-      context.fillText(mode.label, mode.x, mode.y - (buttonHeight < 70 ? 6 : 8));
-      context.font = `${buttonHeight < 70 ? 15 : 18}px Meiryo, sans-serif`;
-      context.fillText(mode.note, mode.x, mode.y + (buttonHeight < 70 ? 17 : 22));
-    }
-
-    context.fillStyle = "#fff7df";
-    context.font = "20px Meiryo, sans-serif";
-    context.fillText("左右で種類選択 / 上下でモード選択 / ボタン2で決定", centerX, 636);
-    context.restore();
-  }
-
-  drawModeSelect() {
-    const context = this.context;
-    const centerX = GAME_CONFIG.width * 0.5;
-    this.drawTitleBackgroundImage();
-    context.save();
-    context.textAlign = "center";
-    context.textBaseline = "middle";
-    context.fillStyle = "#fff7df";
-    context.strokeStyle = "#27324a";
-    context.lineWidth = 6;
-    context.font = "bold 58px Meiryo, sans-serif";
-    context.strokeText("ぶっとびドッジーズ", centerX, 142);
-    context.fillText("ぶっとびドッジーズ", centerX, 142);
-
-    if (this.modeMenuLevel !== "details") {
-      const categories = this.getModeCategories();
-      for (let i = 0; i < categories.length; i += 1) {
-        const category = categories[i];
-        const selected = this.modeCategoryIndex === i;
-        context.fillStyle = selected ? "rgba(255,244,168,0.78)" : "rgba(10,14,24,0.42)";
-        context.strokeStyle = selected ? "#fff4a8" : "rgba(255,255,255,0.55)";
-        context.lineWidth = selected ? 6 : 3;
-        context.shadowColor = selected ? "rgba(255,244,168,0.55)" : "rgba(0,0,0,0.25)";
-        context.shadowBlur = selected ? 18 : 8;
-        this.roundRect(context, category.x - category.w / 2, category.y - category.h / 2, category.w, category.h, 10);
-        context.fill();
-        context.stroke();
-        context.shadowBlur = 0;
-
-        context.fillStyle = selected ? "#263241" : "#fff7df";
-        context.strokeStyle = selected ? "rgba(255,255,255,0.7)" : "rgba(0,0,0,0.72)";
-        context.lineWidth = selected ? 2 : 5;
-        context.font = "bold 42px Meiryo, sans-serif";
-        context.strokeText(category.label, category.x, category.y - 18);
-        context.fillText(category.label, category.x, category.y - 18);
-        context.font = "22px Meiryo, sans-serif";
-        context.strokeText(category.note, category.x, category.y + 32);
-        context.fillText(category.note, category.x, category.y + 32);
-      }
-      context.fillStyle = "#fff7df";
-      context.strokeStyle = "rgba(0,0,0,0.65)";
-      context.lineWidth = 4;
-      context.font = "20px Meiryo, sans-serif";
-      context.strokeText("左右で選択 / ボタン2で決定", centerX, 636);
-      context.fillText("左右で選択 / ボタン2で決定", centerX, 636);
-      context.restore();
-      return;
-    }
-
-    const category = this.getModeCategories()[this.modeCategoryIndex];
-    const modes = this.getModeOptions();
-    const panelX = category.x - 220;
-    const panelY = 210;
-    const panelH = this.modeCategoryIndex === 1 ? 430 : 390;
-    context.fillStyle = "rgba(8, 12, 22, 0.46)";
-    context.strokeStyle = "rgba(255, 247, 223, 0.62)";
-    context.lineWidth = 3;
-    this.roundRect(context, panelX, panelY, 440, panelH, 12);
-    context.fill();
-    context.stroke();
-
-    context.fillStyle = "#fff4a8";
-    context.strokeStyle = "#27324a";
-    context.lineWidth = 5;
-    context.font = "bold 38px Meiryo, sans-serif";
-    context.strokeText(category.label, category.x, panelY + 42);
-    context.fillText(category.label, category.x, panelY + 42);
-
-    for (let i = 0; i < modes.length; i += 1) {
-      const mode = modes[i];
-      const selected = this.modeIndex === i;
-      const buttonWidth = mode.w || 360;
-      const buttonHeight = mode.h || 76;
-      context.fillStyle = selected ? "rgba(255,244,168,0.95)" : "rgba(255,255,255,0.78)";
-      context.strokeStyle = selected ? "#263241" : "rgba(38,50,65,0.55)";
-      context.lineWidth = selected ? 6 : 3;
-      this.roundRect(context, mode.x - buttonWidth / 2, mode.y - buttonHeight / 2, buttonWidth, buttonHeight, 8);
-      context.fill();
-      context.stroke();
-      context.fillStyle = "#263241";
-      context.font = `bold ${mode.label.length > 10 ? 25 : 30}px Meiryo, sans-serif`;
-      context.fillText(mode.label, mode.x, mode.y - 10);
-      context.font = "18px Meiryo, sans-serif";
-      context.fillText(mode.note, mode.x, mode.y + 22);
-    }
-
-    context.fillStyle = "#fff7df";
-    context.strokeStyle = "rgba(0,0,0,0.65)";
-    context.lineWidth = 4;
-    context.font = "20px Meiryo, sans-serif";
-    context.strokeText("上下でモード選択 / ボタン1で戻る / ボタン2で決定", centerX, 636);
-    context.fillText("上下でモード選択 / ボタン1で戻る / ボタン2で決定", centerX, 636);
-    context.restore();
-  }
-
-  drawWatchTeamSelect() {
-    this.drawPlayableTeamSelectSide("left", 90, "LEFT CPU TEAM", "#0057ff");
-    this.drawPlayableTeamSelectSide("right", 760, "RIGHT CPU TEAM", "#f01818");
-  }
-
-  drawWatchTeamColumn(title, x, y, color, selectedIndex, active) {
-    const context = this.context;
-    const teams = this.getSelectableTeams();
-    context.save();
-    context.textAlign = "left";
-    context.fillStyle = color;
-    context.font = "bold 28px Meiryo, sans-serif";
-    context.fillText(title, x, y - 22);
-
-    context.fillStyle = active ? "rgba(255,244,168,0.96)" : "rgba(255,255,255,0.82)";
-    context.strokeStyle = active ? "#263241" : "rgba(38,50,65,0.36)";
-    context.lineWidth = active ? 5 : 2;
-    this.roundRect(context, x, y, 560, 142, 8);
-    context.fill();
-    context.stroke();
-
-    context.font = "bold 22px Meiryo, sans-serif";
-    for (let i = 0; i < teams.length; i += 1) {
-      const rowX = x + 18 + (i % 2) * 270;
-      const rowY = y + 42 + Math.floor(i / 2) * 48;
-      const rowSelected = i === selectedIndex;
-      context.fillStyle = rowSelected ? "rgba(255,216,61,0.9)" : "rgba(255,255,255,0.65)";
-      context.strokeStyle = rowSelected ? "#263241" : "rgba(38,50,65,0.22)";
-      context.lineWidth = rowSelected ? 4 : 1;
-      this.roundRect(context, rowX, rowY - 28, 248, 36, 6);
-      context.fill();
-      context.stroke();
-      context.fillStyle = "#263241";
-      context.fillText(teams[i].name, rowX + 12, rowY - 4);
-    }
-    context.restore();
-  }
-
-  drawWatchCpuTeamDetails(team, x, y, color) {
-    const context = this.context;
-    const players = team.players || [];
-    context.save();
-    context.textAlign = "left";
-    context.fillStyle = "rgba(255,255,255,0.82)";
-    context.strokeStyle = "rgba(38,50,65,0.36)";
-    context.lineWidth = 2;
-    this.roundRect(context, x, y, 482, 260, 8);
-    context.fill();
-    context.stroke();
-
-    context.fillStyle = color;
-    context.font = "bold 24px Meiryo, sans-serif";
-    context.fillText(team.name, x + 18, y + 34);
-    context.fillStyle = "#4b5360";
-    context.font = "16px Meiryo, sans-serif";
-    context.fillText(team.description || "", x + 18, y + 62);
-
-    context.fillStyle = "#263241";
-    context.font = "bold 13px Meiryo, sans-serif";
-    context.fillText("選手", x + 18, y + 92);
-    context.fillText("HP", x + 148, y + 92);
-    context.fillText("P", x + 198, y + 92);
-    context.fillText("S", x + 230, y + 92);
-    context.fillText("J", x + 262, y + 92);
-    context.fillText("T", x + 294, y + 92);
-    context.fillText("D", x + 326, y + 92);
-    context.fillText("Pa", x + 350, y + 92);
-    context.fillText("技", x + 366, y + 92);
-
-    context.font = "13px Meiryo, sans-serif";
-    for (let i = 0; i < Math.min(players.length, 8); i += 1) {
-      const player = players[i];
-      const rowY = y + 118 + i * 17;
-      const stats = player.stats || {};
-      const roleLabel = player.position === "out" ? "外" : "内";
-      context.fillStyle = i < 5 ? "rgba(0,87,255,0.06)" : "rgba(240,24,24,0.06)";
-      context.fillRect(x + 12, rowY - 13, 458, 16);
-      context.fillStyle = "#263241";
-      context.fillText(`${roleLabel} ${player.name}`, x + 18, rowY);
-      context.fillText(String(player.maxHp ?? team.maxHp ?? ""), x + 148, rowY);
-      context.fillText(String(stats.power ?? ""), x + 202, rowY);
-      context.fillText(String(stats.speed ?? ""), x + 234, rowY);
-      context.fillText(String(stats.jump ?? ""), x + 266, rowY);
-      context.fillText(String(stats.technique ?? ""), x + 298, rowY);
-      context.fillText(String(stats.defense ?? 6), x + 330, rowY);
-      context.fillText(String(stats.pass ?? 6), x + 354, rowY);
-      context.fillText(this.getSpecialShotShortLabel(player.specialShotType), x + 384, rowY);
-    }
-    context.restore();
-  }
-
-  drawCpuOpponentSelect() {
-    const context = this.context;
-    const teams = this.getCpuOpponentTeams();
-    const opponent = this.getSelectedCpuOpponentTeam();
-    const selected = this.teamSelectionSlot === CPU_OPPONENT_SLOT;
-    const x = 760;
-    const y = 165;
-    context.save();
-    context.textAlign = "left";
-    context.fillStyle = "#f01818";
-    context.font = "bold 28px Meiryo, sans-serif";
-    context.fillText("CPU TEAM", x, 142);
-
-    context.fillStyle = selected ? "rgba(255,244,168,0.96)" : "rgba(255,255,255,0.82)";
-    context.strokeStyle = selected ? "#263241" : "rgba(38,50,65,0.36)";
-    context.lineWidth = selected ? 5 : 2;
-    this.roundRect(context, x, y, 238, 220, 8);
-    context.fill();
-    context.stroke();
-
-    context.font = "bold 22px Meiryo, sans-serif";
-    for (let i = 0; i < teams.length; i += 1) {
-      const rowY = y + 46 + i * 48;
-      const rowSelected = i === this.cpuOpponentIndex;
-      context.fillStyle = rowSelected ? "rgba(255,216,61,0.9)" : "rgba(255,255,255,0.72)";
-      context.strokeStyle = rowSelected ? "#263241" : "rgba(38,50,65,0.25)";
-      context.lineWidth = rowSelected ? 4 : 1;
-      this.roundRect(context, x + 16, rowY - 28, 206, 36, 6);
-      context.fill();
-      context.stroke();
-      context.fillStyle = "#263241";
-      context.fillText(teams[i].name, x + 28, rowY - 4);
-    }
-    this.drawCpuOpponentDetails(opponent, 1024, y);
-    context.restore();
-  }
-
-  drawCpuOpponentDetails(team, x, y) {
-    const context = this.context;
-    const players = team.players || [];
-    context.fillStyle = "rgba(255,255,255,0.82)";
-    context.strokeStyle = "rgba(38,50,65,0.36)";
-    context.lineWidth = 2;
-    this.roundRect(context, x, y, 376, 340, 8);
-    context.fill();
-    context.stroke();
-
-    context.fillStyle = "#263241";
-    context.font = "bold 22px Meiryo, sans-serif";
-    context.fillText(team.name, x + 18, y + 34);
-    context.font = "bold 13px Meiryo, sans-serif";
-    context.fillText("名前", x + 18, y + 64);
-    context.fillText("HP", x + 118, y + 64);
-    context.fillText("P", x + 168, y + 64);
-    context.fillText("S", x + 200, y + 64);
-    context.fillText("J", x + 232, y + 64);
-    context.fillText("T", x + 264, y + 64);
-    context.fillText("D", x + 292, y + 64);
-    context.fillText("Pa", x + 316, y + 64);
-    context.fillText("技", x + 348, y + 64);
-
-    context.font = "13px Meiryo, sans-serif";
-    for (let i = 0; i < players.length; i += 1) {
-      const player = players[i];
-      const rowY = y + 90 + i * 29;
-      const stats = player.stats || {};
-      const roleLabel = player.position === "out" ? "外" : "内";
-      context.fillStyle = i < 5 ? "rgba(0,87,255,0.06)" : "rgba(240,24,24,0.06)";
-      context.fillRect(x + 12, rowY - 18, 352, 24);
-      context.fillStyle = "#263241";
-      context.fillText(`${roleLabel} ${player.name}`, x + 18, rowY);
-      context.fillText(String(player.maxHp ?? team.maxHp ?? ""), x + 118, rowY);
-      context.fillText(String(stats.power ?? ""), x + 172, rowY);
-      context.fillText(String(stats.speed ?? ""), x + 204, rowY);
-      context.fillText(String(stats.jump ?? ""), x + 236, rowY);
-      context.fillText(String(stats.technique ?? ""), x + 268, rowY);
-      context.fillText(String(stats.defense ?? 6), x + 296, rowY);
-      context.fillText(String(stats.pass ?? 6), x + 322, rowY);
-      context.fillText(this.getSpecialShotShortLabel(player.specialShotType), x + 350, rowY);
-    }
+    GameUi.title(this);
   }
 
   getSpecialShotShortLabel(specialType) {
@@ -8770,187 +8330,16 @@ class DodgeballGame {
     context.restore();
   }
 
-  drawTeamSelectSide(side, x, color) {
-    const context = this.context;
-    const title = side === "left" ? "1P TEAM" : "2P TEAM";
-    context.save();
-    context.textAlign = "left";
-    context.fillStyle = color;
-    context.font = "bold 28px Meiryo, sans-serif";
-    context.fillText(title, x, 142);
-
-    for (let i = 0; i < TEAM_SELECTION_COUNT; i += 1) {
-      const row = Math.floor(i / TEAM_SELECT_COLUMNS);
-      const col = i % TEAM_SELECT_COLUMNS;
-      const cardX = x + col * 122;
-      const cardY = 165 + row * 185;
-      const selected = this.isTeamSelectSlotSelected(side, i);
-      const type = this.teamSelections[side][i];
-      const definition = CHARACTER_TYPES[type] || CHARACTER_TYPES.normal;
-
-      context.fillStyle = selected ? "rgba(255,244,168,0.96)" : "rgba(255,255,255,0.82)";
-      context.strokeStyle = selected ? "#263241" : "rgba(38,50,65,0.36)";
-      context.lineWidth = selected ? 5 : 2;
-      this.roundRect(context, cardX, cardY, 108, 142, 8);
-      context.fill();
-      context.stroke();
-
-      this.drawCharacterPreview(cardX + 54, cardY + 100, side, type);
-      context.textAlign = "center";
-      context.fillStyle = "#263241";
-      context.font = "bold 18px Meiryo, sans-serif";
-      context.fillText(definition.label, cardX + 54, cardY + 30);
-      context.font = "14px Meiryo, sans-serif";
-      context.fillText(i < 5 ? `内野 ${i + 1}` : `外野 ${i - 4}`, cardX + 54, cardY + 50);
-    }
-    context.restore();
-  }
-
   drawTeamSelect() {
-    const context = this.context;
-    const centerX = GAME_CONFIG.width * 0.5;
-    this.drawMenuBackground();
-    context.save();
-    context.textAlign = "center";
-    context.fillStyle = "#fff7df";
-    context.strokeStyle = "#27324a";
-    context.lineWidth = 6;
-    context.font = "bold 46px Meiryo, sans-serif";
-    const title = this.isOneOnOneMode() ? "1 on 1 選手選択" : this.isWatchMode() ? "観戦チーム選択" : "チーム編成";
-    context.strokeText(title, centerX, 84);
-    context.fillText(title, centerX, 84);
-
-    if (this.isWatchMode()) {
-      this.drawWatchTeamSelect();
-    } else if (this.isOneOnOneTournamentSingleMode()) {
-      this.drawPlayableTeamSelectSide("left", 365, "1P TEAM", "#0057ff");
-    } else {
-      this.drawPlayableTeamSelectSide("left", 90, this.gameMode === "single" ? "1P TEAM" : "1P TEAM", "#0057ff");
-      this.drawPlayableTeamSelectSide("right", 760, (this.gameMode === "single" || this.gameMode === "oneOnOneSingle") ? "CPU TEAM" : "2P TEAM", "#f01818");
-    }
-    this.drawMatchStartButton();
-
-    context.fillStyle = "#fff7df";
-    context.font = "18px Meiryo, sans-serif";
-    const help = this.isOneOnOneMode()
-      ? "チームを選んでから出場選手カードを1枚選択 / ボタン2で決定・開始 / ボタン1で戻る"
-      : this.isWatchMode()
-      ? "上下でチーム選択 / 左右で選択欄移動 / ボタン2で決定・観戦開始 / ボタン1で戻る"
-      : "上下でチーム選択 / ボタン2で決定・タイプ変更・試合開始 / ボタン1で戻る";
-    context.fillText(help, centerX, 688);
-    context.restore();
+    GameUi.teams(this);
   }
 
-  drawTeamPendingPanel(team, x, y, color) {
-    const context = this.context;
-    context.save();
-    context.textAlign = "center";
-    context.fillStyle = "rgba(255,255,255,0.68)";
-    context.strokeStyle = "rgba(38,50,65,0.28)";
-    context.lineWidth = 2;
-    this.roundRect(context, x, y, 482, 132, 8);
-    context.fill();
-    context.stroke();
-    context.fillStyle = color;
-    context.font = "bold 24px Meiryo, sans-serif";
-    context.fillText(team?.name || "", x + 241, y + 48);
-    context.fillStyle = "#4b5360";
-    context.font = "16px Meiryo, sans-serif";
-    context.fillText("ボタン2でチーム決定", x + 241, y + 86);
-    context.restore();
-  }
-
-  drawTeamChoicePanel(side, x, y, width, title, color, active, selectedIndexOverride = null) {
-    const context = this.context;
-    const teams = this.getSelectableTeams();
-    const selectedIndex = selectedIndexOverride ?? this.selectedTeamIndices[side] ?? 0;
-    const selectedTeam = teams[selectedIndex] || teams[0];
-    context.save();
-    context.textAlign = "left";
-    context.fillStyle = color;
-    context.font = "bold 26px Meiryo, sans-serif";
-    context.fillText(title, x, y - 16);
-
-    context.fillStyle = active ? "rgba(255,244,168,0.96)" : "rgba(255,255,255,0.82)";
-    context.strokeStyle = active ? "#263241" : "rgba(38,50,65,0.36)";
-    context.lineWidth = active ? 5 : 2;
-    this.roundRect(context, x, y, width, 58, 8);
-    context.fill();
-    context.stroke();
-
-    const drawFittedName = (text, textX, textY, maxWidth, maxSize = 26, minSize = 20) => {
-      let size = maxSize;
-      context.font = `bold ${size}px Meiryo, sans-serif`;
-      while (size > minSize && context.measureText(text).width > maxWidth) {
-        size -= 1;
-        context.font = `bold ${size}px Meiryo, sans-serif`;
-      }
-      context.fillText(text, textX, textY);
-    };
-
-    context.fillStyle = "#263241";
-    drawFittedName(selectedTeam?.name || "", x + 20, y + 38, width - 82, 28, 21);
-    context.textAlign = "center";
-    context.font = "bold 28px Meiryo, sans-serif";
-    context.fillText(active ? "▲" : "▼", x + width - 34, y + 39);
-
-    if (active) {
-      const listY = y + 64;
-      const rowHeight = 34;
-      context.textAlign = "left";
-      context.fillStyle = "rgba(255,255,255,0.94)";
-      context.strokeStyle = "#263241";
-      context.lineWidth = 3;
-      this.roundRect(context, x, listY, width, teams.length * rowHeight + 12, 8);
-      context.fill();
-      context.stroke();
-      for (let i = 0; i < teams.length; i += 1) {
-        const rowY = listY + 10 + i * rowHeight;
-        const rowSelected = i === selectedIndex;
-        if (rowSelected) {
-          context.fillStyle = "rgba(255,216,61,0.9)";
-          this.roundRect(context, x + 10, rowY, width - 20, rowHeight - 6, 6);
-          context.fill();
-        }
-        context.fillStyle = "#263241";
-        drawFittedName(teams[i].name, x + 24, rowY + 23, width - 48, 21, 17);
-      }
-    }
-    context.restore();
-  }
-
-  drawPlayableTeamSelectSide(side, x, title, color) {
-    const team = this.getSelectedTeamForSide(side);
-    const editable = Boolean(this.isEditableRosterTeam(team) && this.teamSelectionConfirmed?.[side]);
-    this.drawTeamPlayerCards(side, team, x, 264, color, editable);
-    this.drawTeamChoicePanel(side, x, 122, 590, title, color, this.isTeamSelectSlotSelected(side, CPU_OPPONENT_SLOT));
-  }
-
-  drawEditableTeamCards(side, x, y, color) {
-    this.drawTeamPlayerCards(side, this.getSelectedTeamForSide(side), x, y, color, true);
-  }
-
-  drawFixedTeamSummary(team, x, y, color) {
-    this.drawTeamPlayerCards("right", team, x - 54, y - 14, color, false);
-  }
-
-  drawTeamPlayerCards(side, team, x, y, color, editable) {
-    const context = this.context;
-    context.save();
-    context.textAlign = "left";
-    context.fillStyle = color;
-    context.font = "bold 18px Meiryo, sans-serif";
-    context.fillText(editable ? (this.isBravesTeam(team) ? "職業選択メンバー" : "自由編成メンバー") : team?.name || "", x, y - 12);
-
-    for (let i = 0; i < TEAM_SELECTION_COUNT; i += 1) {
-      const row = Math.floor(i / 4);
-      const col = i % 4;
-      const cardX = x + col * 136;
-      const cardY = y + row * 180;
-      if (i === 0) {
-        context.fillStyle = "#dff8ff";
-        context.fillRect(x - 8, y - 36, 600, 34);
-      }
+  drawTeamPlayerCards(side, team, editable, listOpen) {
+    const solo = this.isOneOnOneTournamentSingleMode();
+    const focused = this.teamSelectionSlot < TEAM_SELECTION_COUNT
+      ? this.teamSelectionSlot : this.oneOnOneSelections?.[side] ?? 0;
+    for (const rect of this.getTeamCardHitRects(side)) {
+      const i = rect.slot;
       const bravesPlayer = this.isBravesTeam(team) ? this.getBravesPlayerDefinition(side, i) : null;
       const customPlayer = editable && team?.isCustom ? team?.players?.[i] : null;
       const player = editable && team?.isCustom ? null : bravesPlayer || team?.players?.[i];
@@ -8970,125 +8359,21 @@ class DodgeballGame {
         : bravesDisplay
           ? `${bravesDisplay.job} ${player?.name || bravesDisplay.name}`
           : player?.name || definition.label;
-      const selectingOneOnOneCard = this.isOneOnOneMode() && this.teamSelectionConfirmed?.[side] && this.isTeamSelectSlotSelected(side, i);
-      const selected = (editable && this.isTeamSelectSlotSelected(side, i)) ||
-        selectingOneOnOneCard ||
-        (this.isOneOnOneMode() && this.teamSelectionConfirmed?.[side] && this.oneOnOneSelections?.[side] === i);
-      const previewStyle = editable && team?.isCustom ? null : {
+      const picked = this.isOneOnOneMode() && this.teamRosterConfirmed?.[side] && this.oneOnOneSelections?.[side] === i;
+      const selected = picked || ((editable || (this.isOneOnOneMode() && this.teamSelectionConfirmed?.[side])) &&
+        this.isTeamSelectSlotSelected(side, i));
+      const previewStyle = {
         ...team,
-        ...player,
+        ...(customPlayer || player),
         uniformEmblem: player?.uniformEmblem || team?.uniformEmblem
       };
-
-      context.fillStyle = selected ? "rgba(255,244,168,0.96)" : "rgba(255,255,255,0.82)";
-      context.strokeStyle = selected ? "#263241" : "rgba(38,50,65,0.36)";
-      context.lineWidth = selected ? 5 : 2;
-      this.roundRect(context, cardX, cardY, 122, 170, 8);
-      context.fill();
-      context.stroke();
-
-      context.textAlign = "center";
-      context.fillStyle = "#263241";
-      context.font = "bold 13px Meiryo, sans-serif";
-      context.fillText(title, cardX + 61, cardY + 17);
-      context.font = "12px Meiryo, sans-serif";
-      context.textAlign = "left";
-      context.fillText(roleLabel, cardX + 13, cardY + 32);
-      context.textAlign = "right";
-      context.font = "bold 12px Meiryo, sans-serif";
-      context.fillText(`HP ${maxHp}`, cardX + 111, cardY + 32);
-
-      context.save();
-      context.beginPath();
-      context.rect(cardX + 5, cardY + 38, 112, 90);
-      context.clip();
-      this.drawCharacterPreview(cardX + 61, cardY + 116, side, type, previewStyle, 0.36);
-      context.restore();
-
-      context.fillStyle = "#263241";
-      context.textAlign = "center";
-      context.font = "11px Meiryo, sans-serif";
-      context.fillText(
-        `P${stats.power ?? "-"} S${stats.speed ?? "-"} J${stats.jump ?? "-"} T${stats.technique ?? "-"}`,
-        cardX + 61,
-        cardY + 143
-      );
-      context.font = "10px Meiryo, sans-serif";
-      context.fillText(
-        `D${stats.defense ?? 6} Pa${stats.pass ?? 6}`,
-        cardX + 61,
-        cardY + 156
-      );
-      context.fillText(
-        this.isBravesTeam(team) && editable && i >= 5 ? "弓使い" : this.getSpecialShotLabel(player?.specialShotType),
-        cardX + 61,
-        cardY + 168
-      );
-      context.textAlign = "left";
+      const shot = this.isBravesTeam(team) && editable && i >= 5 ? "弓使い" : this.getSpecialShotLabel(player?.specialShotType);
+      // Share the model with the tournament portrait; constructing another Player would consume RNG.
+      const model = this.createPreviewModel(side, type, previewStyle);
+      const info = { side, type, previewStyle, selected, picked, title, roleLabel, maxHp, stats, shot: shot || definition.label, model };
+      if (!listOpen) GameUi.card(this, rect, info);
+      if (solo && i === focused) GameUi.spotlight(this, info);
     }
-
-    if (editable) {
-      const confirmSelected = this.isTeamSelectSlotSelected(side, CUSTOM_TEAM_CONFIRM_SLOT);
-      const buttonX = x + 548;
-      const buttonY = y + 118;
-      context.fillStyle = confirmSelected ? "rgba(255,244,168,0.98)" : "rgba(255,255,255,0.86)";
-      context.strokeStyle = confirmSelected ? "#263241" : "rgba(38,50,65,0.45)";
-      context.lineWidth = confirmSelected ? 6 : 3;
-      this.roundRect(context, buttonX, buttonY, 94, 62, 8);
-      context.fill();
-      context.stroke();
-      context.fillStyle = "#263241";
-      context.font = "bold 22px Meiryo, sans-serif";
-      context.textAlign = "center";
-      context.fillText("決定", buttonX + 47, buttonY + 39);
-    }
-    this.drawRosterChoiceMenu(side, team, x, y, editable);
-    context.restore();
-  }
-
-  drawRosterChoiceMenu(side, team, x, y, editable) {
-    const menu = this.rosterChoiceMenu;
-    if (!editable || !menu || menu.side !== side) return;
-    const options = this.getRosterChoiceOptions(side, menu.slot, team);
-    if (options.length === 0) return;
-
-    const context = this.context;
-    const row = Math.floor(menu.slot / 4);
-    const col = menu.slot % 4;
-    const cardX = x + col * 136;
-    const cardY = y + row * 180;
-    const width = this.isBravesTeam(team) ? 214 : 170;
-    const rowHeight = 30;
-    const menuHeight = options.length * rowHeight + 44;
-    const menuX = Math.min(GAME_CONFIG.width - width - 24, cardX + 82);
-    const menuY = Math.max(94, Math.min(GAME_CONFIG.height - menuHeight - 20, cardY + 22));
-
-    context.save();
-    context.fillStyle = "rgba(255,255,255,0.98)";
-    context.strokeStyle = "#263241";
-    context.lineWidth = 4;
-    this.roundRect(context, menuX, menuY, width, menuHeight, 8);
-    context.fill();
-    context.stroke();
-
-    context.textAlign = "left";
-    context.fillStyle = "#263241";
-    context.font = "bold 14px Meiryo, sans-serif";
-    context.fillText(this.isBravesTeam(team) ? "キャラ選択" : "タイプ選択", menuX + 14, menuY + 24);
-
-    for (let i = 0; i < options.length; i += 1) {
-      const optionY = menuY + 36 + i * rowHeight;
-      const selected = i === menu.index;
-      if (selected) {
-        context.fillStyle = "rgba(255,216,61,0.9)";
-        this.roundRect(context, menuX + 8, optionY, width - 16, rowHeight - 5, 6);
-        context.fill();
-      }
-      context.fillStyle = "#263241";
-      context.font = selected ? "bold 15px Meiryo, sans-serif" : "14px Meiryo, sans-serif";
-      context.fillText(options[i].label, menuX + 18, optionY + 19);
-    }
-    context.restore();
   }
 
   isTeamSelectSlotSelected(side, slot) {
@@ -9096,334 +8381,40 @@ class DodgeballGame {
     return this.teamSelectionSide === side && this.teamSelectionSlot === slot;
   }
 
-  drawMatchStartButton() {
+  drawCharacterPreview(x, y, side, type, style = null, scale = 0.48, model = this.createPreviewModel(side, type, style)) {
     const context = this.context;
-    const centerX = GAME_CONFIG.width * 0.5;
-    const selected = this.isWatchMode()
-      ? this.teamSelectionSlot === START_SLOT
-      : this.isVersusMode()
-        ? this.teamSelectionSlots.left === START_SLOT || this.teamSelectionSlots.right === START_SLOT
-        : this.teamSelectionSlot === START_SLOT;
-    context.save();
-    context.textAlign = "center";
-    context.fillStyle = selected ? "rgba(255,244,168,0.98)" : "rgba(255,255,255,0.82)";
-    context.strokeStyle = selected ? "#263241" : "rgba(38,50,65,0.45)";
-    context.lineWidth = selected ? 6 : 3;
-    this.roundRect(context, centerX - 200, 620, 400, 44, 8);
-    context.fill();
-    context.stroke();
-    context.fillStyle = "#263241";
-    context.font = "bold 24px Meiryo, sans-serif";
-    context.fillText(this.isWatchMode() ? "観戦開始" : "試合開始", centerX, 650);
-    if (this.isVersusMode() && selected) {
-      context.font = "bold 14px Meiryo, sans-serif";
-      context.fillStyle = "#4b5360";
-      const labels = [];
-      if (this.teamSelectionSlots.left === START_SLOT) labels.push("1P");
-      if (this.teamSelectionSlots.right === START_SLOT) labels.push("2P");
-      context.fillText(labels.join(" / "), centerX, 612);
-    }
-    context.restore();
-  }
-
-  drawCharacterPreview(x, y, side, type, style = null, scale = 0.48) {
-    const context = this.context;
-    if (
-      style?.uniformEmblem === "arkmaLord" ||
-      style?.uniformEmblem === "lavaGolem" ||
-      style?.uniformEmblem === "vampire" ||
-      style?.uniformEmblem === "witch" ||
-      style?.uniformEmblem === "shieldDevil" ||
-      style?.uniformEmblem === "miniDevil" ||
-      style?.uniformEmblem === "galactako" ||
-      style?.uniformEmblem === "galactakoCaptain" ||
-      String(style?.uniformEmblem || "").startsWith("braves-") ||
-      type === "demon" ||
-      type === "lavaGolem" ||
-      type === "vampire" ||
-      type === "witch" ||
-      type === "shieldDevil" ||
-      type === "miniDevil" ||
-      type === "alien"
-    ) {
-      this.drawPlayerModelPreview(x, y, side, type, style, scale);
+    if (model) {
+      this.drawPlayerModelPreview(x, y, side, type, style, scale, model);
       return;
     }
     if (style?.uniformEmblem === "robot" || style?.uniformEmblem === "robotCaptain") {
       this.drawRobotPreview(x, y, style, scale);
       return;
     }
-    if (type === "demon" || style?.uniformEmblem === "arkmaLord") {
-      this.drawDemonPreview(x, y, style, scale);
-      return;
-    }
-    if (type === "lavaGolem" || style?.uniformEmblem === "lavaGolem") {
-      this.drawLavaGolemPreview(x, y, style, scale);
-      return;
-    }
     const body = CHARACTER_TYPES[type] || CHARACTER_TYPES.normal;
     const suit = style?.uniformColor || (side === "left" ? "#0057ff" : "#f01818");
     const pants = style?.pantsColor || suit;
-    const hair = style?.hairColor || "#f2c14e";
-    const skin = style?.faceColor || "#ffd1a3";
-    const sumoStyle = style?.uniformEmblem === "sumo" || style?.uniformEmblem === "sumoGold";
-    const legColor = sumoStyle ? "#ffd1a3" : pants;
     context.save();
     context.translate(x, y);
     context.scale(body.scaleX * scale, body.scaleY * scale);
-    context.strokeStyle = legColor;
-    context.lineCap = "round";
-    context.lineJoin = "round";
-    context.lineWidth = 11 * body.legWidth;
-    context.beginPath();
-    context.moveTo(-12, -8);
-    context.lineTo(-20, -8 + 36 * body.legLength);
-    context.lineTo(-18, -8 + 64 * body.legLength);
-    context.moveTo(12, -8);
-    context.lineTo(20, -8 + 36 * body.legLength);
-    context.lineTo(18, -8 + 64 * body.legLength);
-    context.stroke();
-    context.strokeStyle = skin;
-    context.lineWidth = 9 * body.armWidth;
-    context.beginPath();
-    context.moveTo(-20, -54);
-    context.lineTo(-34, -28);
-    context.lineTo(-38, 0);
-    context.moveTo(20, -54);
-    context.lineTo(34, -28);
-    context.lineTo(38, 0);
-    context.stroke();
-    if (style?.uniformEmblem === "usaFlag") {
-      context.strokeStyle = "#d92525";
-      context.lineWidth = 5;
-      context.beginPath();
-      context.moveTo(-23, -49);
-      context.lineTo(-31, -44);
-      context.moveTo(23, -49);
-      context.lineTo(31, -44);
-      context.stroke();
-    }
-    context.fillStyle = sumoStyle ? "#ffd1a3" : suit;
-    context.beginPath();
-    context.ellipse(0, -42, 27 * body.torsoX, 38 * body.torsoY, 0, 0, Math.PI * 2);
-    context.fill();
-    if (sumoStyle) {
-      const gold = style?.uniformEmblem === "sumoGold";
-      const fundoshi = gold ? "#d9a719" : "#17191d";
-      context.fillStyle = fundoshi;
-      context.strokeStyle = gold ? "#8c6810" : "#08090b";
-      context.lineWidth = 3;
-      context.beginPath();
-      context.ellipse(0, -17, 29 * body.torsoX, 9, 0, 0, Math.PI * 2);
-      context.fill();
-      context.stroke();
-      context.beginPath();
-      context.moveTo(-11 * body.torsoX, -15);
-      context.lineTo(11 * body.torsoX, -15);
-      context.lineTo(8 * body.torsoX, 15);
-      context.lineTo(-8 * body.torsoX, 15);
-      context.closePath();
-      context.fill();
-      context.stroke();
-    }
-    if (style?.uniformEmblem === "usaStripes" || style?.uniformEmblem === "joeBib") {
-      context.save();
-      context.clip();
-      context.fillStyle = "#111318";
-      for (let stripeY = -76; stripeY <= -10; stripeY += 14) {
-        context.fillRect(-32 * body.torsoX, stripeY, 64 * body.torsoX, 7);
-      }
-      context.restore();
-    }
-    if (style?.uniformEmblem === "usaFlag") {
-      context.save();
-      context.clip();
-      const stripeHeight = 8;
-      for (let stripeY = -44; stripeY <= -5; stripeY += stripeHeight) {
-        context.fillStyle = Math.floor((stripeY + 44) / stripeHeight) % 2 === 0 ? "#f7f7f2" : "#d92525";
-        context.fillRect(-32 * body.torsoX, stripeY, 64 * body.torsoX, stripeHeight);
-      }
-      context.restore();
-      context.fillStyle = "#f7f7f2";
-      context.font = "bold 20px Meiryo, sans-serif";
-      context.textAlign = "center";
-      context.textBaseline = "middle";
-      context.fillText("★", -12 * body.torsoX, -62 * body.torsoY);
-    }
-    if (style?.uniformEmblem === "osakaStripes" || style?.uniformEmblem === "takoBib") {
-      context.save();
-      context.clip();
-      context.fillStyle = "#111318";
-      for (let stripeX = -28 * body.torsoX; stripeX <= 22 * body.torsoX; stripeX += 18 * body.torsoX) {
-        context.fillRect(stripeX, -80 * body.torsoY, 8 * body.torsoX, 78 * body.torsoY);
-      }
-      context.restore();
-    }
-    if (style?.uniformEmblem === "joeBib") {
-      context.fillStyle = "#f7f7f2";
-      this.roundRect(context, -13 * body.torsoX, -58 * body.torsoY, 26 * body.torsoX, 27 * body.torsoY, 4);
-      context.fill();
-      context.fillStyle = "#d92828";
-      context.font = "bold 22px sans-serif";
-      context.textAlign = "center";
-      context.textBaseline = "middle";
-      context.fillText("J", 0, -44);
-    }
-    if (style?.uniformEmblem === "takoBib") {
-      context.fillStyle = "#f7f7f2";
-      this.roundRect(context, -13 * body.torsoX, -58 * body.torsoY, 26 * body.torsoX, 27 * body.torsoY, 4);
-      context.fill();
-      context.fillStyle = "#d92828";
-      context.font = "bold 22px sans-serif";
-      context.textAlign = "center";
-      context.textBaseline = "middle";
-      context.fillText("T", 0, -44);
-    }
-    if (style?.uniformEmblem === "hinomaru") {
-      context.fillStyle = "#d92828";
-      context.beginPath();
-      context.arc(0, -45, 8, 0, Math.PI * 2);
-      context.fill();
-    }
-    if (style?.captain) {
-      context.fillStyle = "#f7f7f2";
-      context.strokeStyle = "#263241";
-      context.lineWidth = 2;
-      this.roundRect(context, -15 * body.torsoX, -59 * body.torsoY, 30 * body.torsoX, 31 * body.torsoY, 4);
-      context.fill();
-      context.stroke();
-      context.fillStyle = "#d92828";
-      context.font = "bold 22px Meiryo, sans-serif";
-      context.textAlign = "center";
-      context.textBaseline = "middle";
-      context.fillText("C", 0, -44);
-    }
-    if (body.mage) {
-      context.fillStyle = suit;
-      context.strokeStyle = "rgba(38,50,65,0.35)";
-      context.lineWidth = 3;
-      context.beginPath();
-      context.moveTo(-25, -22);
-      context.lineTo(26, -22);
-      context.lineTo(38, 25);
-      context.lineTo(-36, 25);
-      context.closePath();
-      context.fill();
-      context.stroke();
-    }
-    if (body.mage) {
-      context.fillStyle = "#8a4a24";
-      context.beginPath();
-      context.ellipse(-12, -90, 11, 35, -0.12, 0, Math.PI * 2);
-      context.ellipse(18, -90, 9, 34, 0.12, 0, Math.PI * 2);
-      context.fill();
-    }
-    context.fillStyle = skin;
-    context.beginPath();
-    context.arc(0, -100, 29, 0, Math.PI * 2);
-    if (body.headScale && body.headScale !== 1) {
-      context.restore();
-      context.save();
-      context.translate(x, y);
-      context.scale(body.scaleX * scale, body.scaleY * scale);
-      context.fillStyle = skin;
-      context.beginPath();
-      context.arc(0, -100, 29 * body.headScale, 0, Math.PI * 2);
-    }
-    context.fill();
-    context.fillStyle = hair;
-    context.beginPath();
-    context.arc(0, -109, 26, Math.PI, Math.PI * 2);
-    context.lineTo(22, -104);
-    context.quadraticCurveTo(0, -114, -24, -103);
-    context.closePath();
-    context.fill();
-    if (sumoStyle) {
-      context.fillStyle = hair;
-      context.beginPath();
-      context.arc(0, -109, 27, Math.PI, Math.PI * 2);
-      context.lineTo(22, -104);
-      context.quadraticCurveTo(0, -115, -24, -103);
-      context.closePath();
-      context.fill();
-      context.strokeStyle = "rgba(0,0,0,0.35)";
-      context.lineWidth = 2;
-      context.beginPath();
-      context.ellipse(0, -128, 13, 8, 0, 0, Math.PI * 2);
-      context.fill();
-      context.stroke();
-      context.beginPath();
-      context.arc(0, -137, 8, 0, Math.PI * 2);
-      context.fill();
-      context.stroke();
-    } else if (body.mage) {
-      context.fillStyle = "#8a4a24";
-      context.beginPath();
-      context.arc(0, -112, 25, Math.PI, Math.PI * 2);
-      context.lineTo(21, -107);
-      context.quadraticCurveTo(2, -120, -22, -107);
-      context.closePath();
-      context.fill();
-    } else if (type === "normal") {
-      context.fillStyle = "#f2c14e";
-      context.beginPath();
-      context.moveTo(-28, -104);
-      context.lineTo(-23, -126);
-      context.lineTo(-14, -111);
-      context.lineTo(-6, -132);
-      context.lineTo(2, -112);
-      context.lineTo(12, -130);
-      context.lineTo(18, -111);
-      context.lineTo(28, -125);
-      context.lineTo(25, -103);
-      context.quadraticCurveTo(0, -114, -28, -104);
-      context.closePath();
-      context.fill();
-    } else {
-      context.fillStyle = "#f2c14e";
-      context.beginPath();
-      context.arc(0, -109, 27, Math.PI, Math.PI * 2);
-      context.lineTo(22, -104);
-      context.quadraticCurveTo(0, -115, -24, -103);
-      context.closePath();
-      context.fill();
-    }
-    if (body.mage) {
-      context.fillStyle = suit;
-      context.strokeStyle = "#263241";
-      context.lineWidth = 4;
-      context.save();
-      context.translate(0, -94);
-      context.scale(0.8, 0.8);
-      context.beginPath();
-      context.ellipse(0, -32, 38, 9, 0, 0, Math.PI * 2);
-      context.fill();
-      context.stroke();
-      context.beginPath();
-      context.moveTo(-24, -34);
-      context.lineTo(4, -90);
-      context.lineTo(30, -34);
-      context.closePath();
-      context.fill();
-      context.stroke();
-      context.fillStyle = "#d9f6ff";
-      context.beginPath();
-      context.arc(8, -60, 5, 0, Math.PI * 2);
-      context.fill();
-      context.restore();
-    }
+    if (style) context.translate(0, type === "speed" ? -51 : -39);
+    CharacterArt.sportsPreview(context, type, style, body, suit, pants);
     context.restore();
   }
 
-  drawPlayerModelPreview(x, y, side, type, style = null, scale = 0.48) {
+  createPreviewModel(side, type, style) {
+    const emblem = style?.uniformEmblem;
+    if (!String(emblem || "").startsWith("braves-") &&
+        !["arkmaLord", "lavaGolem", "vampire", "witch", "shieldDevil", "miniDevil", "galactako", "galactakoCaptain"].includes(emblem) &&
+        !["demon", "lavaGolem", "vampire", "witch", "shieldDevil", "miniDevil", "alien"].includes(type)) return null;
     const previewPlayer = new Player({
       id: `preview-${style?.name || type || "player"}`,
       name: style?.name || "",
       team: side,
       role: "out",
       zone: "out",
-      x,
-      y,
+      x: 0,
+      y: 0,
       radius: style?.radius || (type === "lavaGolem" || style?.uniformEmblem === "lavaGolem" ? 66 : 37),
       characterType: type || style?.characterType || "normal",
       stats: style?.stats,
@@ -9443,6 +8434,12 @@ class DodgeballGame {
     previewPlayer.robotBodyDirection = "down";
     previewPlayer.robotHeadDirection = "down";
     previewPlayer.facing = 1;
+    return previewPlayer;
+  }
+
+  drawPlayerModelPreview(x, y, side, type, style, scale, previewPlayer) {
+    previewPlayer.x = x;
+    previewPlayer.y = y;
     previewPlayer.lastDrawScale = 1;
 
     const modelScale = (type === "demon" || style?.uniformEmblem === "arkmaLord")
@@ -9467,228 +8464,7 @@ class DodgeballGame {
       characterScale: modelScale * 1.55,
       exitDelay: GAME_CONFIG.battle.exitDelay || 0.9
     };
-    previewPlayer.draw(this.context, previewConfig, false, false, false, false, false, 1);
-  }
-
-  drawDemonPreview(x, y, style = null, scale = 0.48) {
-    const context = this.context;
-    const bodyColor = style?.faceColor || "#43205f";
-    const armor = style?.uniformColor || "#0c0a10";
-    const gold = style?.trimColor || "#d7a331";
-    const eyeColor = style?.eyeColor || "#ff304a";
-    context.save();
-    context.translate(x, y);
-    context.scale(scale * 1.08, scale * 1.08);
-
-    const cape = context.createLinearGradient(0, -80, 0, 86);
-    cape.addColorStop(0, "#050407");
-    cape.addColorStop(0.56, "#0c060a");
-    cape.addColorStop(1, "#3a050b");
-    context.fillStyle = cape;
-    context.strokeStyle = "#050407";
-    context.lineWidth = 4;
-    context.beginPath();
-    context.moveTo(-45, -77);
-    context.quadraticCurveTo(-78, -63, -84, 84);
-    context.lineTo(-31, 60);
-    context.quadraticCurveTo(-18, 17, -20, -65);
-    context.lineTo(20, -65);
-    context.quadraticCurveTo(18, 17, 31, 60);
-    context.lineTo(84, 84);
-    context.quadraticCurveTo(78, -63, 45, -77);
-    context.closePath();
-    context.fill();
-    context.stroke();
-
-    context.save();
-    context.globalAlpha = 0.38;
-    context.strokeStyle = "#5d0a17";
-    context.lineWidth = 3;
-    context.beginPath();
-    context.moveTo(-35, -66);
-    context.quadraticCurveTo(-47, -25, -49, 52);
-    context.moveTo(35, -66);
-    context.quadraticCurveTo(47, -25, 49, 52);
-    context.stroke();
-    context.restore();
-
-    context.strokeStyle = "#171019";
-    context.lineCap = "round";
-    context.lineJoin = "round";
-    context.lineWidth = 20;
-    context.beginPath();
-    context.moveTo(-13, 8);
-    context.lineTo(-18, 45);
-    context.lineTo(-20, 100);
-    context.moveTo(13, 8);
-    context.lineTo(18, 45);
-    context.lineTo(20, 100);
-    context.stroke();
-
-    context.strokeStyle = bodyColor;
-    context.lineWidth = 13;
-    context.beginPath();
-    context.moveTo(-39, -70);
-    context.lineTo(-49, -24);
-    context.lineTo(-43, -1);
-    context.moveTo(39, -70);
-    context.lineTo(49, -24);
-    context.lineTo(43, -1);
-    context.stroke();
-
-    context.fillStyle = gold;
-    context.strokeStyle = "#4d3209";
-    context.lineWidth = 3;
-    for (const side of [-1, 1]) {
-      context.beginPath();
-      context.ellipse(side * 33, -71, 16, 11, side * -0.2, 0, Math.PI * 2);
-      context.fill();
-      context.stroke();
-    }
-
-    context.fillStyle = armor;
-    context.strokeStyle = "#050407";
-    context.lineWidth = 4;
-    context.beginPath();
-    context.moveTo(-30, -68);
-    context.lineTo(30, -68);
-    context.lineTo(17, 1);
-    context.lineTo(0, 10);
-    context.lineTo(-17, 1);
-    context.closePath();
-    context.fill();
-    context.stroke();
-
-    context.fillStyle = "#4f0e18";
-    context.strokeStyle = "#20040a";
-    context.lineWidth = 2;
-    context.beginPath();
-    context.moveTo(-11, -62);
-    context.lineTo(11, -62);
-    context.lineTo(7, -1);
-    context.lineTo(-7, -1);
-    context.closePath();
-    context.fill();
-    context.stroke();
-
-    context.strokeStyle = gold;
-    context.lineWidth = 4;
-    context.beginPath();
-    context.moveTo(-9, -31);
-    context.lineTo(0, -45);
-    context.lineTo(9, -31);
-    context.lineTo(0, -17);
-    context.closePath();
-    context.stroke();
-    context.fillStyle = gold;
-    context.fill();
-
-    context.fillStyle = gold;
-    context.fillRect(-22, 8, 44, 8);
-    context.strokeStyle = "#4d3209";
-    context.lineWidth = 2;
-    context.strokeRect(-22, 8, 44, 8);
-
-    const mantleFront = context.createLinearGradient(0, -76, 0, 106);
-    mantleFront.addColorStop(0, "#050407");
-    mantleFront.addColorStop(0.52, "#060407");
-    mantleFront.addColorStop(1, "#26050c");
-    context.fillStyle = mantleFront;
-    context.strokeStyle = "#020103";
-    context.lineWidth = 4;
-    context.beginPath();
-    context.moveTo(-49, -76);
-    context.quadraticCurveTo(-63, -64, -68, -36);
-    context.quadraticCurveTo(-76, 21, -62, 100);
-    context.quadraticCurveTo(-34, 110, 0, 106);
-    context.quadraticCurveTo(34, 110, 62, 100);
-    context.quadraticCurveTo(76, 21, 68, -36);
-    context.quadraticCurveTo(63, -64, 49, -76);
-    context.quadraticCurveTo(28, -66, 14, -53);
-    context.quadraticCurveTo(7, 8, 0, 8);
-    context.quadraticCurveTo(-7, 8, -14, -53);
-    context.quadraticCurveTo(-28, -66, -49, -76);
-    context.closePath();
-    context.fill();
-    context.stroke();
-    context.save();
-    context.globalAlpha = 0.4;
-    context.strokeStyle = "#5d0a17";
-    context.lineWidth = 2.5;
-    context.beginPath();
-    context.moveTo(-33, -60);
-    context.quadraticCurveTo(-39, 18, -32, 92);
-    context.moveTo(33, -60);
-    context.quadraticCurveTo(39, 18, 32, 92);
-    context.stroke();
-    context.restore();
-
-    context.fillStyle = bodyColor;
-    context.strokeStyle = "#251133";
-    context.lineWidth = 3;
-    context.beginPath();
-    context.ellipse(0, -93, 21, 25, 0, 0, Math.PI * 2);
-    context.fill();
-    context.stroke();
-
-    context.fillStyle = bodyColor;
-    context.beginPath();
-    context.moveTo(-19, -94);
-    context.lineTo(-40, -98);
-    context.lineTo(-24, -84);
-    context.moveTo(19, -94);
-    context.lineTo(40, -98);
-    context.lineTo(24, -84);
-    context.fill();
-
-    context.fillStyle = "#050407";
-    context.beginPath();
-    context.moveTo(-17, -115);
-    context.quadraticCurveTo(-54, -151, -80, -147);
-    context.quadraticCurveTo(-55, -136, -26, -103);
-    context.quadraticCurveTo(-21, -111, -17, -115);
-    context.moveTo(17, -115);
-    context.quadraticCurveTo(54, -151, 80, -147);
-    context.quadraticCurveTo(55, -136, 26, -103);
-    context.quadraticCurveTo(21, -111, 17, -115);
-    context.fill();
-    context.strokeStyle = "#171019";
-    context.lineWidth = 3;
-    context.stroke();
-
-    context.fillStyle = "#050407";
-    context.strokeStyle = "#1b1720";
-    context.lineWidth = 2;
-    context.beginPath();
-    context.moveTo(-23, -116);
-    context.lineTo(-14, -129);
-    context.lineTo(-6, -122);
-    context.lineTo(0, -134);
-    context.lineTo(6, -122);
-    context.lineTo(14, -129);
-    context.lineTo(23, -116);
-    context.lineTo(15, -110);
-    context.lineTo(-15, -110);
-    context.closePath();
-    context.fill();
-    context.stroke();
-    context.fillStyle = "#b31534";
-    context.strokeStyle = "#ffb85a";
-    context.lineWidth = 1.5;
-    context.beginPath();
-    context.arc(0, -119, 4.2, 0, Math.PI * 2);
-    context.fill();
-    context.stroke();
-
-    context.fillStyle = eyeColor;
-    context.shadowColor = eyeColor;
-    context.shadowBlur = 12;
-    context.beginPath();
-    context.arc(-10, -98, 5, 0, Math.PI * 2);
-    context.arc(10, -98, 5, 0, Math.PI * 2);
-    context.fill();
-    context.shadowBlur = 0;
-    context.restore();
+    previewPlayer.draw(this.context, previewConfig, false, false, false, false, false, 1, false, "select");
   }
 
   drawFireDragonPreview(x, y, style = null, scale = 0.48) {
@@ -9798,121 +8574,6 @@ class DodgeballGame {
     context.restore();
   }
 
-  drawLavaGolemPreview(x, y, style = null, scale = 0.48) {
-    const context = this.context;
-    const rock = style?.faceColor || "#4a3024";
-    const rockShadow = "#2a1a14";
-    const lava = style?.trimColor || "#ff7a1f";
-    context.save();
-    context.translate(x, y);
-    context.scale(scale * 1.83, scale * 1.62);
-
-    context.fillStyle = rockShadow;
-    context.strokeStyle = "#1b100c";
-    context.lineWidth = 4;
-    context.beginPath();
-    context.ellipse(-75, 35, 31, 15, -0.45, 0, Math.PI * 2);
-    context.fill();
-    context.stroke();
-
-    context.strokeStyle = rock;
-    context.lineCap = "round";
-    context.lineJoin = "round";
-    context.lineWidth = 22;
-    context.beginPath();
-    context.moveTo(-34, -45);
-    context.lineTo(-62, -15);
-    context.lineTo(-72, 20);
-    context.moveTo(34, -45);
-    context.lineTo(62, -15);
-    context.lineTo(72, 20);
-    context.moveTo(-20, 12);
-    context.lineTo(-27, 38);
-    context.lineTo(-31, 51);
-    context.moveTo(20, 12);
-    context.lineTo(27, 38);
-    context.lineTo(31, 51);
-    context.stroke();
-
-    context.fillStyle = rock;
-    context.strokeStyle = "#1b100c";
-    context.lineWidth = 5;
-    context.beginPath();
-    context.ellipse(0, -21, 80, 87, 0, 0, Math.PI * 2);
-    context.fill();
-    context.stroke();
-    context.fillStyle = "#6a4030";
-    context.beginPath();
-    context.ellipse(-24, -30, 42, 54, -0.2, 0, Math.PI * 2);
-    context.fill();
-    context.stroke();
-    context.fillStyle = rockShadow;
-    context.beginPath();
-    context.ellipse(27, -1, 47, 51, 0.2, 0, Math.PI * 2);
-    context.fill();
-    context.stroke();
-
-    const crack = (points, width = 5) => {
-      context.save();
-      context.globalCompositeOperation = "lighter";
-      context.strokeStyle = lava;
-      context.lineWidth = width;
-      context.lineCap = "round";
-      context.lineJoin = "round";
-      context.beginPath();
-      context.moveTo(points[0], points[1]);
-      for (let i = 2; i < points.length; i += 2) context.lineTo(points[i], points[i + 1]);
-      context.stroke();
-      context.strokeStyle = "#ffd36a";
-      context.lineWidth = 2;
-      context.stroke();
-      context.restore();
-    };
-    crack([-42, -68, -14, -38, -29, -6, -3, 38]);
-    crack([18, -84, 45, -52, 27, -19, 60, 15], 4);
-    crack([-8, -99, 6, -62, -11, -23, 14, 16], 4);
-
-    context.fillStyle = rock;
-    context.strokeStyle = "#1b100c";
-    context.lineWidth = 5;
-    context.beginPath();
-    context.ellipse(0, -83, 39, 30, 0, 0, Math.PI * 2);
-    context.fill();
-    context.stroke();
-    context.fillStyle = "#ffd43b";
-    context.beginPath();
-    context.ellipse(-14, -83, 8, 5, 0, 0, Math.PI * 2);
-    context.ellipse(14, -83, 8, 5, 0, 0, Math.PI * 2);
-    context.fill();
-    context.fillStyle = "#fff0a6";
-    context.beginPath();
-    context.ellipse(-14, -83, 3, 2, 0, 0, Math.PI * 2);
-    context.ellipse(14, -83, 3, 2, 0, 0, Math.PI * 2);
-    context.fill();
-
-    context.save();
-    context.globalCompositeOperation = "lighter";
-    context.fillStyle = lava;
-    context.beginPath();
-    context.ellipse(0, -116, 13, 7, 0, 0, Math.PI * 2);
-    context.fill();
-    context.fillStyle = "#ffd36a";
-    context.beginPath();
-    context.ellipse(0, -119, 6, 4, 0, 0, Math.PI * 2);
-    context.fill();
-    context.restore();
-
-    context.fillStyle = rock;
-    for (const hand of [{ x: -72, y: 20 }, { x: 72, y: 20 }]) {
-      context.beginPath();
-      context.ellipse(hand.x, hand.y, 20, 16, 0, 0, Math.PI * 2);
-      context.fill();
-      crack([hand.x - 8, hand.y - 4, hand.x + 1, hand.y + 1, hand.x + 9, hand.y - 5], 3);
-    }
-
-    context.restore();
-  }
-
   drawRobotPreview(x, y, style, scale) {
     const context = this.context;
     const captain = style?.uniformEmblem === "robotCaptain";
@@ -9963,16 +8624,15 @@ class DodgeballGame {
     context.lineWidth = captain ? 12 : 10;
     context.stroke();
 
-    const metal = context.createLinearGradient(-34, -108, 34, -22);
-    metal.addColorStop(0, "#f7fafb");
-    metal.addColorStop(0.5, "#b9c3c9");
-    metal.addColorStop(1, "#707c84");
+    const metal = CharacterArt.ramp(context, -32, -103, 32, -29, "#657eab", "#f5fcff", "#91b3cc", "#f4fcff", "#425a74");
     context.fillStyle = metal;
-    context.strokeStyle = "#46525a";
+    context.strokeStyle = "#22324a";
     context.lineWidth = 4;
     this.roundRect(context, -31, -102, 62, 72, 17);
     context.fill();
     context.stroke();
+    const serial = captain ? "00" : robotNumbers[style?.name] || "99";
+    CharacterArt.robotPanel(context, -66, serial, false);
     context.fillStyle = "#263139";
     this.roundRect(context, -18, -79, 36, 27, 4);
     context.fill();
@@ -9990,21 +8650,14 @@ class DodgeballGame {
     context.font = "bold 17px Consolas, monospace";
     context.textAlign = "center";
     context.textBaseline = "middle";
-    context.fillText(captain ? "00" : robotNumbers[style?.name] || "99", 0, -65);
+    context.fillText(serial, 0, -65);
 
-    context.fillStyle = metal;
+    context.fillStyle = CharacterArt.ramp(context, -23, -153, 10, -91, "#86a6cb", "#faffff", "#b2d2e6", "#56789a", "#dceffd");
     this.roundRect(context, -36, -151, 72, 54, 22);
     context.fill();
     context.stroke();
-    context.fillStyle = "#17252a";
-    this.roundRect(context, -27, -132, 54, 17, 8);
-    context.fill();
-    context.shadowColor = "#41f2dc";
-    context.shadowBlur = 12;
-    context.fillStyle = "#41f2dc";
-    this.roundRect(context, -21, -128, 42, 9, 5);
-    context.fill();
-    context.shadowBlur = 0;
+    CharacterArt.robotPanel(context, -124, serial, true);
+    CharacterArt.sensor(context, -124, performance.now(), "idle", true, false);
 
     context.strokeStyle = captain ? "#9d7411" : "#56636b";
     context.lineWidth = captain ? 7 : 5;
@@ -10041,229 +8694,12 @@ class DodgeballGame {
     context.restore();
   }
 
-  drawMenuBackground() {
-    const context = this.context;
-    const gradient = context.createLinearGradient(0, 0, 0, GAME_CONFIG.height);
-    gradient.addColorStop(0, "#65b7f0");
-    gradient.addColorStop(0.48, "#dff8ff");
-    gradient.addColorStop(0.49, "#bfc36d");
-    gradient.addColorStop(1, "#9ca650");
-    context.fillStyle = gradient;
-    context.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
-    context.fillStyle = "rgba(96, 86, 38, 0.16)";
-    for (let y = 370; y < GAME_CONFIG.height; y += 18) {
-      for (let x = 0; x < GAME_CONFIG.width; x += 26) {
-        context.fillRect(x + ((y / 18) % 2) * 10, y, 4, 3);
-      }
+  drawBackground(view) {
+    const theme = this.isOneOnOneMode() ? "sky" : this.isFinalBattleCourt() ? "castle" : "school";
+    this.fieldRenderer.draw(this, view, theme);
+    if (theme !== "school") {
+      this.drawMatchTimeBoard(this.getActiveCourt().centerX, -42, theme === "castle");
     }
-  }
-
-  drawBackground() {
-    if (this.isOneOnOneMode()) {
-      this.drawOneOnOneBackground();
-      return;
-    }
-    if (this.isFinalBattleCourt()) {
-      this.drawFinalBattleBackground();
-      return;
-    }
-    const context = this.context;
-    const c = GAME_CONFIG.court;
-    if (this.drawStandardCourtBackgroundImage()) return;
-    const width = c.x + c.w + 260;
-    context.fillStyle = "#bfc36d";
-    context.fillRect(c.x - 420, c.y - 310, width + 840, c.h + 620);
-    this.drawBench(c.centerX - 650, -56, "#3087f2");
-    this.drawBench(c.centerX + 430, -56, "#f05a45");
-    this.drawMatchTimeBoard(c.centerX, -42, false);
-  }
-
-  drawStandardCourtBackgroundImage() {
-    const image = STANDARD_COURT_BACKGROUND_IMAGE;
-    if (!image.complete || image.naturalWidth <= 0 || image.naturalHeight <= 0) return false;
-
-    const context = this.context;
-    const view = this.getFullCourtView();
-    const destW = GAME_CONFIG.width / view.scale;
-    const destH = GAME_CONFIG.height / view.scale;
-    const crop = STANDARD_COURT_BACKGROUND_CROP;
-    context.drawImage(
-      image,
-      crop.x,
-      crop.y,
-      crop.w,
-      crop.h,
-      view.x,
-      view.y,
-      destW,
-      destH
-    );
-    return true;
-  }
-
-  drawOneOnOneBackground() {
-    const context = this.context;
-    const c = this.getActiveCourt();
-    const time = performance.now();
-    const left = c.x - 1200;
-    const top = c.y - 760;
-    const width = c.w + 2400;
-    const height = c.h + 1420;
-    const bg = context.createLinearGradient(0, top, 0, top + height);
-    bg.addColorStop(0, "#13365f");
-    bg.addColorStop(0.28, "#285d93");
-    bg.addColorStop(0.56, "#8dc0df");
-    bg.addColorStop(0.78, "#d7edf6");
-    bg.addColorStop(1, "#586f91");
-    context.fillStyle = bg;
-    context.fillRect(left, top, width, height);
-
-    const sunX = c.centerX - 560;
-    const sunY = top + 230;
-    const sunGlow = context.createRadialGradient(sunX, sunY, 40, sunX, sunY, 760);
-    sunGlow.addColorStop(0, "rgba(255,246,184,0.62)");
-    sunGlow.addColorStop(0.22, "rgba(255,232,148,0.28)");
-    sunGlow.addColorStop(1, "rgba(255,232,148,0)");
-    context.fillStyle = sunGlow;
-    context.fillRect(left, top, width, height);
-
-    context.save();
-    context.globalAlpha = 0.18;
-    context.strokeStyle = "#fff4b8";
-    context.lineWidth = 18;
-    for (let i = 0; i < 6; i += 1) {
-      const rayX = sunX + 40 + i * 180;
-      context.beginPath();
-      context.moveTo(rayX, sunY + 30);
-      context.lineTo(rayX + 580, top + height);
-      context.stroke();
-    }
-    context.restore();
-
-    context.save();
-    context.globalAlpha = 0.22;
-    context.fillStyle = "#173c64";
-    for (let i = 0; i < 4; i += 1) {
-      const x = c.centerX - 940 + i * 620;
-      const y = c.y + c.h + 350 + (i % 2) * 50;
-      context.beginPath();
-      context.moveTo(x - 250, y + 130);
-      context.lineTo(x - 70, y - 70);
-      context.lineTo(x + 72, y + 54);
-      context.lineTo(x + 190, y - 24);
-      context.lineTo(x + 360, y + 130);
-      context.closePath();
-      context.fill();
-    }
-    context.restore();
-
-    context.save();
-    context.globalAlpha = 0.46;
-    context.fillStyle = "#f8fbff";
-    for (let i = 0; i < 18; i += 1) {
-      const drift = Math.sin(time / 3800 + i) * 34;
-      const x = left + 130 + i * 190 + drift;
-      const y = c.y + c.h + 250 + (i % 4) * 58;
-      context.beginPath();
-      context.ellipse(x, y, 150 + (i % 3) * 36, 36 + (i % 2) * 14, 0, 0, Math.PI * 2);
-      context.ellipse(x + 82, y - 16, 118, 28, 0, 0, Math.PI * 2);
-      context.ellipse(x - 84, y + 6, 90, 24, 0, 0, Math.PI * 2);
-      context.fill();
-    }
-    context.restore();
-
-    context.save();
-    context.globalAlpha = 0.2;
-    const templeX = c.centerX + 670;
-    const templeY = c.y - 430;
-    context.fillStyle = "#d9e4ef";
-    context.strokeStyle = "#6f88a2";
-    context.lineWidth = 5;
-    context.beginPath();
-    context.moveTo(templeX - 210, templeY + 145);
-    context.lineTo(templeX + 210, templeY + 145);
-    context.lineTo(templeX + 150, templeY + 240);
-    context.lineTo(templeX - 150, templeY + 240);
-    context.closePath();
-    context.fill();
-    context.stroke();
-    context.beginPath();
-    context.moveTo(templeX - 250, templeY + 140);
-    context.lineTo(templeX, templeY - 48);
-    context.lineTo(templeX + 250, templeY + 140);
-    context.closePath();
-    context.fill();
-    context.stroke();
-    for (let i = -3; i <= 3; i += 1) {
-      context.fillRect(templeX + i * 58 - 12, templeY + 145, 24, 96);
-    }
-    context.restore();
-
-    context.save();
-    context.globalAlpha = 0.24;
-    context.fillStyle = "#203850";
-    for (let i = 0; i < 5; i += 1) {
-      const x = c.centerX - 760 + i * 360;
-      const y = c.y - 240 + (i % 2) * 90;
-      context.beginPath();
-      context.ellipse(x, y, 84, 26, 0, 0, Math.PI * 2);
-      context.lineTo(x + 70, y + 54);
-      context.lineTo(x - 62, y + 48);
-      context.closePath();
-      context.fill();
-      context.fillRect(x - 42, y + 18, 84, 36);
-    }
-    context.restore();
-
-    context.save();
-    context.globalAlpha = 0.48;
-    context.fillStyle = "#ffffff";
-    for (let i = 0; i < 20; i += 1) {
-      const x = left + 120 + i * 170 + Math.sin(time / 2600 + i * 1.7) * 28;
-      const y = top + 130 + (i % 5) * 110;
-      context.beginPath();
-      context.ellipse(x, y, 84 + (i % 3) * 26, 18 + (i % 2) * 8, 0, 0, Math.PI * 2);
-      context.fill();
-    }
-    context.restore();
-
-    context.save();
-    context.globalAlpha = 0.38;
-    context.fillStyle = "#1b2d49";
-    for (let i = 0; i < 7; i += 1) {
-      const x = c.centerX - 980 + i * 320 + Math.sin(time / 1800 + i) * 42;
-      const y = c.y - 80 + (i % 3) * 76;
-      context.beginPath();
-      context.moveTo(x - 26, y);
-      context.quadraticCurveTo(x, y - 14, x + 28, y);
-      context.quadraticCurveTo(x, y + 6, x - 26, y);
-      context.fill();
-    }
-    context.beginPath();
-    const dragonX = c.centerX + 480 + Math.sin(time / 4200) * 80;
-    const dragonY = c.y - 110;
-    context.moveTo(dragonX - 72, dragonY);
-    context.quadraticCurveTo(dragonX - 26, dragonY - 34, dragonX + 4, dragonY - 4);
-    context.quadraticCurveTo(dragonX + 34, dragonY - 38, dragonX + 84, dragonY - 2);
-    context.quadraticCurveTo(dragonX + 16, dragonY + 14, dragonX - 72, dragonY);
-    context.fill();
-    context.restore();
-
-    context.save();
-    context.globalAlpha = 0.5;
-    context.strokeStyle = "rgba(210,245,255,0.55)";
-    context.lineWidth = 3;
-    for (let i = 0; i < 16; i += 1) {
-      const y = c.y + 30 + i * 34;
-      const x = c.x - 260 + Math.sin(time / 900 + i) * 36;
-      context.beginPath();
-      context.moveTo(x, y);
-      context.bezierCurveTo(x + 160, y - 26, x + 360, y + 28, x + 520, y);
-      context.stroke();
-    }
-    context.restore();
-
-    this.drawMatchTimeBoard(c.centerX, -42, false);
   }
 
   getMatchTimeText() {
@@ -10317,872 +8753,12 @@ class DodgeballGame {
     ));
   }
 
-  drawFinalBattleBackground() {
-    const context = this.context;
-    const c = GAME_CONFIG.court;
-    const time = performance.now();
-    const left = c.x - 760;
-    const top = c.y - 520;
-    const width = c.w + 1520;
-    const height = c.h + 920;
-    const bg = context.createLinearGradient(0, top, 0, top + height);
-    bg.addColorStop(0, "#12091f");
-    bg.addColorStop(0.34, "#251334");
-    bg.addColorStop(0.7, "#3a243c");
-    bg.addColorStop(1, "#4c3842");
-    context.fillStyle = bg;
-    context.fillRect(left, top, width, height);
-
-    const moonX = c.centerX + 860;
-    const moonY = c.y - 314;
-    const moonGlow = context.createRadialGradient(moonX, moonY, 20, moonX, moonY, 290);
-    moonGlow.addColorStop(0, "rgba(255,110,96,0.95)");
-    moonGlow.addColorStop(0.42, "rgba(178,30,52,0.6)");
-    moonGlow.addColorStop(1, "rgba(178,30,52,0)");
-    context.fillStyle = moonGlow;
-    context.beginPath();
-    context.arc(moonX, moonY, 292, 0, Math.PI * 2);
-    context.fill();
-    context.fillStyle = "#b82338";
-    context.beginPath();
-    context.arc(moonX, moonY, 164, 0, Math.PI * 2);
-    context.fill();
-    context.fillStyle = "rgba(55,8,24,0.28)";
-    for (let i = 0; i < 5; i += 1) {
-      context.beginPath();
-      context.ellipse(moonX - 68 + i * 35, moonY - 46 + Math.sin(i) * 34, 20 + i * 5, 9 + i * 2, 0.4, 0, Math.PI * 2);
-      context.fill();
-    }
-
-    context.fillStyle = "rgba(16,8,24,0.72)";
-    for (let i = 0; i < 9; i += 1) {
-      const x = left + 180 + i * 440 + Math.sin(time / 2400 + i) * 30;
-      const y = top + 95 + (i % 3) * 58;
-      context.beginPath();
-      context.ellipse(x, y, 180, 42, 0, 0, Math.PI * 2);
-      context.ellipse(x + 96, y + 14, 130, 34, 0, 0, Math.PI * 2);
-      context.ellipse(x - 92, y + 18, 120, 30, 0, 0, Math.PI * 2);
-      context.fill();
-    }
-
-    const lightningPhase = Math.floor(time / 900) % 5;
-    if (lightningPhase === 0 || lightningPhase === 3) {
-      context.save();
-      context.globalAlpha = 0.42;
-      context.strokeStyle = "#b78cff";
-      context.lineWidth = 12;
-      context.lineJoin = "round";
-      context.beginPath();
-      const lx = c.centerX - 720 + (lightningPhase === 3 ? 1470 : 0);
-      context.moveTo(lx, top + 70);
-      context.lineTo(lx + 70, top + 168);
-      context.lineTo(lx + 18, top + 168);
-      context.lineTo(lx + 104, top + 302);
-      context.lineTo(lx + 34, top + 224);
-      context.stroke();
-      context.strokeStyle = "#f4d8ff";
-      context.lineWidth = 4;
-      context.stroke();
-      context.restore();
-    }
-
-    const floorBackY = c.y - 60;
-    const wall = context.createLinearGradient(0, top + 220, 0, floorBackY + 120);
-    wall.addColorStop(0, "#14121d");
-    wall.addColorStop(1, "#262033");
-    context.fillStyle = wall;
-    context.fillRect(left, top + 260, width, floorBackY - top);
-
-    for (let i = 0; i < 7; i += 1) {
-      const side = i < 4 ? -1 : 1;
-      const index = i < 4 ? i : i - 4;
-      const x = c.centerX + side * (520 + index * 330);
-      const pillarTop = c.y - 320;
-      const pillarH = 520;
-      context.fillStyle = "#171520";
-      context.fillRect(x - 38, pillarTop, 76, pillarH);
-      context.fillStyle = "#2a2434";
-      context.fillRect(x - 24, pillarTop + 28, 48, pillarH - 44);
-      context.fillStyle = "#0c0a11";
-      context.fillRect(x - 52, pillarTop - 12, 104, 28);
-      context.fillRect(x - 58, pillarTop + pillarH - 18, 116, 34);
-      context.fillStyle = "#a22532";
-      context.beginPath();
-      context.moveTo(x - 30, pillarTop + 64);
-      context.lineTo(x + 30, pillarTop + 64);
-      context.lineTo(x + 18, pillarTop + 158);
-      context.lineTo(x, pillarTop + 130);
-      context.lineTo(x - 18, pillarTop + 158);
-      context.closePath();
-      context.fill();
-    }
-
-    this.drawFinalBattleThrone(c.centerX, c.y - 126);
-    this.drawFinalBattleTorch(c.centerX - 1010, c.y - 92, "#57b8ff");
-    this.drawFinalBattleTorch(c.centerX + 1010, c.y - 92, "#d52b66");
-    this.drawMatchTimeBoard(c.centerX, -42, true);
-
-    context.fillStyle = "rgba(255,94,34,0.26)";
-    for (let i = 0; i < 8; i += 1) {
-      const x = left + 220 + i * 360;
-      const y = c.y + c.h + 250 + Math.sin(time / 700 + i) * 8;
-      context.beginPath();
-      context.ellipse(x, y, 150, 24, 0, 0, Math.PI * 2);
-      context.fill();
-      context.fillStyle = "rgba(255,160,42,0.45)";
-      context.beginPath();
-      context.moveTo(x - 38, y - 12);
-      context.quadraticCurveTo(x, y - 80 - (i % 3) * 16, x + 38, y - 12);
-      context.fill();
-      context.fillStyle = "rgba(255,94,34,0.26)";
-    }
-
-    for (let i = 0; i < 10; i += 1) {
-      const x = c.centerX + 520 + Math.sin(time / 1500 + i * 0.7) * 620 + i * 70;
-      const y = c.y - 270 + Math.cos(time / 1900 + i) * 70;
-      context.fillStyle = "rgba(6,4,10,0.75)";
-      context.beginPath();
-      context.moveTo(x, y);
-      context.quadraticCurveTo(x - 18, y - 12, x - 42, y);
-      context.quadraticCurveTo(x - 18, y + 3, x, y);
-      context.quadraticCurveTo(x + 18, y - 12, x + 42, y);
-      context.quadraticCurveTo(x + 18, y + 3, x, y);
-      context.fill();
-    }
-  }
-
-  drawFinalBattleThrone(x, y) {
-    const context = this.context;
-    context.save();
-    context.translate(x, y);
-    context.fillStyle = "rgba(0,0,0,0.28)";
-    context.beginPath();
-    context.ellipse(0, 178, 260, 36, 0, 0, Math.PI * 2);
-    context.fill();
-    const throne = context.createLinearGradient(0, -180, 0, 190);
-    throne.addColorStop(0, "#2d2431");
-    throne.addColorStop(0.55, "#17101c");
-    throne.addColorStop(1, "#09070d");
-    context.fillStyle = throne;
-    context.strokeStyle = "#8e6b2b";
-    context.lineWidth = 8;
-    context.beginPath();
-    context.moveTo(-140, 170);
-    context.lineTo(-124, -68);
-    context.lineTo(-72, -168);
-    context.lineTo(-32, -92);
-    context.lineTo(0, -202);
-    context.lineTo(32, -92);
-    context.lineTo(72, -168);
-    context.lineTo(124, -68);
-    context.lineTo(140, 170);
-    context.closePath();
-    context.fill();
-    context.stroke();
-    context.fillStyle = "#5a1024";
-    context.beginPath();
-    context.moveTo(-78, 142);
-    context.quadraticCurveTo(0, 72, 78, 142);
-    context.lineTo(68, -32);
-    context.quadraticCurveTo(0, -76, -68, -32);
-    context.closePath();
-    context.fill();
-    context.strokeStyle = "rgba(255,190,86,0.54)";
-    context.lineWidth = 4;
-    for (let i = -1; i <= 1; i += 1) {
-      context.beginPath();
-      context.moveTo(i * 44, -44);
-      context.lineTo(i * 58, 130);
-      context.stroke();
-    }
-    context.restore();
-  }
-
-  drawFinalBattleTorch(x, y, color) {
-    const context = this.context;
-    const time = performance.now();
-    context.save();
-    context.translate(x, y);
-    context.fillStyle = "#161018";
-    context.fillRect(-20, 0, 40, 170);
-    context.fillStyle = "#6c5428";
-    context.fillRect(-34, -8, 68, 24);
-    const glow = context.createRadialGradient(0, -32, 6, 0, -32, 112);
-    glow.addColorStop(0, color);
-    glow.addColorStop(0.45, "rgba(255,90,55,0.5)");
-    glow.addColorStop(1, "rgba(255,90,55,0)");
-    context.fillStyle = glow;
-    context.beginPath();
-    context.arc(0, -32, 112, 0, Math.PI * 2);
-    context.fill();
-    context.fillStyle = color;
-    context.beginPath();
-    context.moveTo(-28, -5);
-    context.quadraticCurveTo(-8, -72 - Math.sin(time / 160) * 10, 0, -30);
-    context.quadraticCurveTo(8, -82 + Math.cos(time / 140) * 10, 28, -5);
-    context.closePath();
-    context.fill();
-    context.restore();
-  }
-
-  drawBench(x, y, color) {
-    const context = this.context;
-    context.save();
-    context.fillStyle = "rgba(60, 55, 34, 0.18)";
-    context.beginPath();
-    context.ellipse(x + 132, y + 86, 145, 15, 0, 0, Math.PI * 2);
-    context.fill();
-
-    context.fillStyle = "#f7f0d2";
-    this.roundRect(context, x, y + 18, 264, 58, 6);
-    context.fill();
-    context.strokeStyle = "#473f31";
-    context.lineWidth = 3;
-    context.stroke();
-
-    context.fillStyle = color;
-    for (let i = 0; i < 6; i += 1) {
-      context.fillRect(x + 14 + i * 42, y + 18, 20, 58);
-    }
-
-    context.fillStyle = "#3e4b3f";
-    context.fillRect(x - 8, y + 76, 280, 8);
-    context.fillStyle = "#6b5a37";
-    for (let i = 0; i < 4; i += 1) {
-      context.fillRect(x + 16 + i * 72, y + 84, 10, 28);
-    }
-
-    context.fillStyle = "#d8d0a8";
-    this.roundRect(context, x - 6, y, 276, 22, 5);
-    context.fill();
-    context.strokeStyle = "#473f31";
-    context.lineWidth = 3;
-    context.stroke();
-    context.restore();
-  }
-
-  drawMountain(x, y) {
-    const context = this.context;
-    context.fillStyle = "#2c6ccf";
-    context.beginPath();
-    context.moveTo(x - 260, y + 128);
-    context.lineTo(x, y);
-    context.lineTo(x + 260, y + 128);
-    context.closePath();
-    context.fill();
-    context.fillStyle = "#f7f7ff";
-    context.beginPath();
-    context.moveTo(x - 62, y + 58);
-    context.lineTo(x, y);
-    context.lineTo(x + 72, y + 62);
-    context.lineTo(x + 34, y + 52);
-    context.lineTo(x + 8, y + 86);
-    context.lineTo(x - 22, y + 54);
-    context.closePath();
-    context.fill();
-  }
-
-  drawSchoolWall(x, y) {
-    const context = this.context;
-    context.fillStyle = "#f6f4e8";
-    context.fillRect(x, y, 310, 76);
-    context.fillStyle = "#de2e2e";
-    for (let i = 0; i < 6; i += 1) {
-      context.fillRect(x + 8 + i * 52, y, 24, 76);
-    }
-    context.strokeStyle = "#34323b";
-    context.lineWidth = 3;
-    context.strokeRect(x, y, 310, 76);
-    context.fillStyle = "#ff90c9";
-    for (let i = 0; i < 4; i += 1) {
-      context.beginPath();
-      context.arc(x + 24 + i * 78, y - 7, 26, 0, Math.PI * 2);
-      context.arc(x + 52 + i * 78, y - 12, 24, 0, Math.PI * 2);
-      context.fill();
-    }
-  }
-
-  drawCourt() {
-    if (this.isOneOnOneMode()) {
-      this.drawOneOnOneCourt();
-      return;
-    }
-    if (this.isFinalBattleCourt()) {
-      this.drawFinalBattleCourt();
-      return;
-    }
-    const context = this.context;
-    const c = GAME_CONFIG.court;
-    const topY = c.y + 10;
-    const bottomY = c.y + c.h;
-    const backY = c.y + 96;
-    const frontY = c.y + c.h - 38;
-
-    const project = (x, y) => {
-      const t = Math.max(0, Math.min(1, (y - topY) / (bottomY - topY)));
-      const scale = 0.78 + t * 0.22;
-      return {
-        x: c.centerX + (x - c.centerX) * scale,
-        y
-      };
-    };
-
-    const drawProjectedQuad = (x, y, w, h, fillStyle) => {
-      const p1 = project(x, y);
-      const p2 = project(x + w, y);
-      const p3 = project(x + w, y + h);
-      const p4 = project(x, y + h);
-      context.fillStyle = fillStyle;
-      context.beginPath();
-      context.moveTo(p1.x, p1.y);
-      context.lineTo(p2.x, p2.y);
-      context.lineTo(p3.x, p3.y);
-      context.lineTo(p4.x, p4.y);
-      context.closePath();
-      context.fill();
-    };
-
-    const strokeProjectedLine = (x1, y1, x2, y2) => {
-      const p1 = project(x1, y1);
-      const p2 = project(x2, y2);
-      context.beginPath();
-      context.moveTo(p1.x, p1.y);
-      context.lineTo(p2.x, p2.y);
-      context.stroke();
-    };
-
-    const useImageBackground = STANDARD_COURT_BACKGROUND_IMAGE.complete &&
-      STANDARD_COURT_BACKGROUND_IMAGE.naturalWidth > 0;
-    if (!useImageBackground) {
-      drawProjectedQuad(c.x, topY, c.w, c.h - 10, "#bfc36d");
-      drawProjectedQuad(this.areas.leftSideOut.x, this.areas.leftSideOut.y, this.areas.leftSideOut.w, this.areas.leftSideOut.h, "#bfc36d");
-      drawProjectedQuad(this.areas.rightSideOut.x, this.areas.rightSideOut.y, this.areas.rightSideOut.w, this.areas.rightSideOut.h, "#bfc36d");
-    }
-
-    context.strokeStyle = "#f7f4df";
-    context.lineWidth = 7;
-    strokeProjectedLine(c.x, backY, c.x + c.w, backY);
-    strokeProjectedLine(c.x + c.w, backY, c.x + c.w, frontY);
-    strokeProjectedLine(c.x + c.w, frontY, c.x, frontY);
-    strokeProjectedLine(c.x, frontY, c.x, backY);
-    strokeProjectedLine(c.centerX, backY, c.centerX, frontY);
-
-    context.lineWidth = 5;
-    strokeProjectedLine(c.x, backY, c.x + c.w, backY);
-    strokeProjectedLine(c.x, frontY, c.x + c.w, frontY);
-
-    drawProjectedQuad(c.x + 12, backY + 8, c.w / 2 - 24, frontY - backY - 16, "rgba(48,135,242,0.035)");
-    drawProjectedQuad(c.centerX + 12, backY + 8, c.w / 2 - 24, frontY - backY - 16, "rgba(240,90,69,0.035)");
-  }
-
-  drawOneOnOneCourt() {
-    const context = this.context;
-    const c = this.getActiveCourt();
-    const time = performance.now();
-    const topY = c.y + 10;
-    const bottomY = c.y + c.h;
-    const backY = c.y + 96;
-    const frontY = c.y + c.h - 38;
-
-    const project = (x, y) => {
-      const t = Math.max(0, Math.min(1, (y - topY) / (bottomY - topY)));
-      const scale = 0.78 + t * 0.22;
-      return {
-        x: c.centerX + (x - c.centerX) * scale,
-        y
-      };
-    };
-
-    const projectedCorners = (x, y, w, h) => [
-      project(x, y),
-      project(x + w, y),
-      project(x + w, y + h),
-      project(x, y + h)
-    ];
-
-    const drawQuad = (corners, fillStyle) => {
-      context.fillStyle = fillStyle;
-      context.beginPath();
-      context.moveTo(corners[0].x, corners[0].y);
-      context.lineTo(corners[1].x, corners[1].y);
-      context.lineTo(corners[2].x, corners[2].y);
-      context.lineTo(corners[3].x, corners[3].y);
-      context.closePath();
-      context.fill();
-    };
-
-    const strokeLine = (x1, y1, x2, y2) => {
-      const p1 = project(x1, y1);
-      const p2 = project(x2, y2);
-      context.beginPath();
-      context.moveTo(p1.x, p1.y);
-      context.lineTo(p2.x, p2.y);
-      context.stroke();
-    };
-
-    const floor = projectedCorners(c.x, backY, c.w, frontY - backY);
-    const underside = [
-      floor[3],
-      floor[2],
-      { x: floor[2].x - 92, y: floor[2].y + 182 },
-      { x: floor[3].x + 92, y: floor[3].y + 182 }
-    ];
-    const leftSide = [
-      floor[0],
-      floor[3],
-      { x: floor[3].x + 92, y: floor[3].y + 182 },
-      { x: floor[0].x + 58, y: floor[0].y + 78 }
-    ];
-    const rightSide = [
-      floor[1],
-      floor[2],
-      { x: floor[2].x - 92, y: floor[2].y + 182 },
-      { x: floor[1].x - 58, y: floor[1].y + 78 }
-    ];
-    const shadow = floor.map((p, index) => ({
-      x: c.centerX + (p.x - c.centerX) * 1.05,
-      y: p.y + 330 + (index >= 2 ? 42 : 0)
-    }));
-
-    context.save();
-    context.globalAlpha = 0.2;
-    drawQuad(shadow, "#000000");
-    context.restore();
-
-    const sideGradient = context.createLinearGradient(0, backY, 0, frontY + 220);
-    sideGradient.addColorStop(0, "#7e8c9b");
-    sideGradient.addColorStop(0.5, "#4f5c6c");
-    sideGradient.addColorStop(1, "#202b3b");
-    drawQuad(underside, sideGradient);
-    drawQuad(leftSide, "rgba(73,88,105,0.86)");
-    drawQuad(rightSide, "rgba(43,56,72,0.9)");
-
-    context.save();
-    context.globalAlpha = 0.48;
-    context.fillStyle = "#3a4658";
-    for (let i = 0; i < 18; i += 1) {
-      const x = c.centerX - 1180 + i * 140 + Math.sin(time / 900 + i) * 12;
-      const y = frontY + 175 + (i % 5) * 52;
-      context.beginPath();
-      context.moveTo(x - 28, y - 12);
-      context.lineTo(x + 18, y - 28);
-      context.lineTo(x + 44, y + 5);
-      context.lineTo(x + 8, y + 28);
-      context.lineTo(x - 40, y + 16);
-      context.closePath();
-      context.fill();
-    }
-    context.restore();
-
-    context.save();
-    context.shadowBlur = 18;
-    context.shadowColor = "rgba(116,228,255,0.55)";
-    const floorGradient = context.createLinearGradient(0, backY, 0, frontY);
-    floorGradient.addColorStop(0, "#d7e2e8");
-    floorGradient.addColorStop(0.48, "#aebdcc");
-    floorGradient.addColorStop(1, "#8192a5");
-    drawQuad(floor, floorGradient);
-    context.restore();
-
-    context.save();
-    context.globalAlpha = 0.38;
-    context.strokeStyle = "#6d7d8f";
-    context.lineWidth = 3;
-    for (let i = 1; i < 7; i += 1) {
-      const x = c.x + c.w * (i / 7);
-      strokeLine(x, backY + 10, x + Math.sin(i) * 24, frontY - 12);
-    }
-    for (let i = 1; i < 4; i += 1) {
-      const y = backY + (frontY - backY) * (i / 4);
-      strokeLine(c.x + 12, y, c.x + c.w - 12, y + Math.cos(i) * 14);
-    }
-    context.strokeStyle = "rgba(48,64,82,0.36)";
-    context.lineWidth = 5;
-    for (let i = 0; i < 15; i += 1) {
-      const x = c.x + 80 + (i * 173) % (c.w - 160);
-      const y = backY + 34 + (i * 71) % Math.max(80, frontY - backY - 70);
-      const p = project(x, y);
-      context.beginPath();
-      context.moveTo(p.x - 32, p.y - 3);
-      context.lineTo(p.x - 8, p.y + 8);
-      context.lineTo(p.x + 14, p.y - 6);
-      context.lineTo(p.x + 42, p.y + 2);
-      context.stroke();
-    }
-    context.restore();
-
-    context.save();
-    context.shadowBlur = 18;
-    context.shadowColor = "#74f1ff";
-    context.strokeStyle = "#8df4ff";
-    context.lineWidth = 10;
-    strokeLine(c.x, backY, c.x + c.w, backY);
-    strokeLine(c.x + c.w, backY, c.x + c.w, frontY);
-    strokeLine(c.x + c.w, frontY, c.x, frontY);
-    strokeLine(c.x, frontY, c.x, backY);
-
-    context.shadowBlur = 0;
-    context.strokeStyle = "#fff1a8";
-    context.lineWidth = 4;
-    strokeLine(c.x, backY, c.x + c.w, backY);
-    strokeLine(c.x + c.w, backY, c.x + c.w, frontY);
-    strokeLine(c.x + c.w, frontY, c.x, frontY);
-    strokeLine(c.x, frontY, c.x, backY);
-
-    context.strokeStyle = "rgba(255,244,178,0.82)";
-    context.lineWidth = 5;
-    strokeLine(c.centerX, backY, c.centerX, frontY);
-
-    context.strokeStyle = "rgba(87,235,255,0.42)";
-    context.lineWidth = 16;
-    strokeLine(c.x, backY + 6, c.x, frontY - 6);
-    strokeLine(c.x + c.w, backY + 6, c.x + c.w, frontY - 6);
-    context.restore();
-
-    context.save();
-    context.globalAlpha = 0.82;
-    context.strokeStyle = "#fff6b8";
-    context.fillStyle = "rgba(90,245,255,0.24)";
-    context.lineWidth = 4;
-    const centerY = (backY + frontY) * 0.5;
-    const center = project(c.centerX, centerY);
-    context.translate(center.x, center.y);
-    context.scale(1, 0.36);
-    context.beginPath();
-    context.arc(0, 0, 118, 0, Math.PI * 2);
-    context.stroke();
-    context.beginPath();
-    context.arc(0, 0, 58, 0, Math.PI * 2);
-    context.stroke();
-    for (let i = 0; i < 8; i += 1) {
-      const angle = i * Math.PI / 4 + time / 4200;
-      context.beginPath();
-      context.moveTo(Math.cos(angle) * 38, Math.sin(angle) * 38);
-      context.lineTo(Math.cos(angle) * 112, Math.sin(angle) * 112);
-      context.stroke();
-    }
-    context.restore();
-
-    context.save();
-    context.fillStyle = "#eaf9ff";
-    context.strokeStyle = "#5cdfff";
-    context.shadowColor = "#6ff6ff";
-    context.shadowBlur = 16;
-    const crystalPoints = [
-      project(c.x + 34, backY + 24),
-      project(c.x + c.w - 34, backY + 24),
-      project(c.x + c.w - 52, frontY - 32),
-      project(c.x + 52, frontY - 32)
-    ];
-    for (const p of crystalPoints) {
-      context.beginPath();
-      context.moveTo(p.x, p.y - 34);
-      context.lineTo(p.x + 20, p.y - 4);
-      context.lineTo(p.x, p.y + 32);
-      context.lineTo(p.x - 20, p.y - 4);
-      context.closePath();
-      context.fill();
-      context.stroke();
-      context.fillStyle = "rgba(107,232,255,0.34)";
-      context.beginPath();
-      context.ellipse(p.x, p.y + 46, 46, 12, 0, 0, Math.PI * 2);
-      context.fill();
-      context.fillStyle = "#eaf9ff";
-    }
-    context.restore();
-
-    context.save();
-    context.globalAlpha = 0.18;
-    context.fillStyle = "#3087f2";
-    drawQuad(projectedCorners(c.x + 10, backY + 10, c.w / 2 - 20, frontY - backY - 20), "#3087f2");
-    context.fillStyle = "#f05a45";
-    drawQuad(projectedCorners(c.centerX + 10, backY + 10, c.w / 2 - 20, frontY - backY - 20), "#f05a45");
-    context.restore();
-
-    context.save();
-    context.globalAlpha = 0.58;
-    context.strokeStyle = "rgba(225,250,255,0.62)";
-    context.lineWidth = 3;
-    for (let i = 0; i < 12; i += 1) {
-      const y = backY + 18 + i * ((frontY - backY - 36) / 11);
-      const p1 = project(c.x - 86 + Math.sin(time / 700 + i) * 14, y);
-      const p2 = project(c.x + 28, y + Math.cos(i) * 12);
-      const p3 = project(c.x + c.w - 28, y - Math.cos(i) * 12);
-      const p4 = project(c.x + c.w + 86 + Math.cos(time / 800 + i) * 14, y);
-      context.beginPath();
-      context.moveTo(p1.x, p1.y);
-      context.quadraticCurveTo(p2.x, p2.y - 20, p2.x + 80, p2.y);
-      context.stroke();
-      context.beginPath();
-      context.moveTo(p3.x - 80, p3.y);
-      context.quadraticCurveTo(p3.x, p3.y + 20, p4.x, p4.y);
-      context.stroke();
-    }
-    context.restore();
-  }
-
-  drawFinalBattleCourt() {
-    const context = this.context;
-    const c = GAME_CONFIG.court;
-    const time = performance.now();
-    const topY = c.y + 10;
-    const bottomY = c.y + c.h;
-    const backY = c.y + 96;
-    const frontY = c.y + c.h - 38;
-
-    const project = (x, y) => {
-      const t = Math.max(0, Math.min(1, (y - topY) / (bottomY - topY)));
-      const scale = 0.78 + t * 0.22;
-      return {
-        x: c.centerX + (x - c.centerX) * scale,
-        y
-      };
-    };
-
-    const drawProjectedQuad = (x, y, w, h, fillStyle) => {
-      const p1 = project(x, y);
-      const p2 = project(x + w, y);
-      const p3 = project(x + w, y + h);
-      const p4 = project(x, y + h);
-      context.fillStyle = fillStyle;
-      context.beginPath();
-      context.moveTo(p1.x, p1.y);
-      context.lineTo(p2.x, p2.y);
-      context.lineTo(p3.x, p3.y);
-      context.lineTo(p4.x, p4.y);
-      context.closePath();
-      context.fill();
-    };
-
-    const strokeProjectedLine = (x1, y1, x2, y2) => {
-      const p1 = project(x1, y1);
-      const p2 = project(x2, y2);
-      context.beginPath();
-      context.moveTo(p1.x, p1.y);
-      context.lineTo(p2.x, p2.y);
-      context.stroke();
-    };
-
-    const floorGradient = context.createLinearGradient(0, backY, 0, frontY);
-    floorGradient.addColorStop(0, "#51495f");
-    floorGradient.addColorStop(0.48, "#6e6680");
-    floorGradient.addColorStop(1, "#837b90");
-    drawProjectedQuad(c.x, backY, c.w, frontY - backY, floorGradient);
-
-    context.save();
-    context.strokeStyle = "rgba(42,34,50,0.26)";
-    context.lineWidth = 3;
-    for (let y = backY + 70; y < frontY; y += 112) {
-      strokeProjectedLine(c.x, y, c.x + c.w, y);
-    }
-    for (let i = -7; i <= 7; i += 1) {
-      const x = c.centerX + i * 230;
-      strokeProjectedLine(x, backY, x + i * 16, frontY);
-    }
-    context.restore();
-
-    context.save();
-    context.shadowBlur = 18;
-    context.shadowColor = "#f4b94a";
-    context.strokeStyle = "#f6d276";
-    context.lineWidth = 7;
-    strokeProjectedLine(c.x, backY, c.x + c.w, backY);
-    strokeProjectedLine(c.x + c.w, backY, c.x + c.w, frontY);
-    strokeProjectedLine(c.x + c.w, frontY, c.x, frontY);
-    strokeProjectedLine(c.x, frontY, c.x, backY);
-    context.shadowColor = "#ff465e";
-    context.strokeStyle = "#e6a850";
-    context.lineWidth = 8;
-    strokeProjectedLine(c.centerX, backY, c.centerX, frontY);
-    context.strokeStyle = "rgba(255,40,80,0.62)";
-    context.lineWidth = 3;
-    strokeProjectedLine(c.centerX - 14, backY, c.centerX - 14, frontY);
-    strokeProjectedLine(c.centerX + 14, backY, c.centerX + 14, frontY);
-    context.restore();
-
-    context.save();
-    const circleY = (backY + frontY) / 2 + 22;
-    const pulse = 0.5 + Math.sin(time / 520) * 0.5;
-    context.translate(c.centerX, circleY);
-    context.globalCompositeOperation = "lighter";
-    context.strokeStyle = `rgba(189,112,255,${0.44 + pulse * 0.12})`;
-    context.lineWidth = 9;
-    context.beginPath();
-    context.ellipse(0, 0, 330, 122, 0, 0, Math.PI * 2);
-    context.stroke();
-    context.strokeStyle = "rgba(255,80,128,0.5)";
-    context.lineWidth = 5;
-    context.beginPath();
-    context.ellipse(0, 0, 220, 82, 0, 0, Math.PI * 2);
-    context.stroke();
-    context.strokeStyle = "rgba(255,214,106,0.48)";
-    context.lineWidth = 4;
-    for (let i = 0; i < 8; i += 1) {
-      const angle = i * Math.PI / 4 + time / 2600;
-      context.beginPath();
-      context.moveTo(Math.cos(angle) * 82, Math.sin(angle) * 30);
-      context.lineTo(Math.cos(angle) * 306, Math.sin(angle) * 112);
-      context.stroke();
-    }
-    context.strokeStyle = "rgba(210,150,255,0.58)";
-    context.lineWidth = 4;
-    context.beginPath();
-    for (let i = 0; i <= 6; i += 1) {
-      const angle = -Math.PI / 2 + i * Math.PI * 2 / 6;
-      const x = Math.cos(angle) * 164;
-      const y = Math.sin(angle) * 60;
-      if (i === 0) context.moveTo(x, y);
-      else context.lineTo(x, y);
-    }
-    context.stroke();
-    context.restore();
-
-    this.drawFinalBattleEmblem(c.centerX - 620, circleY + 42, "hero");
-    this.drawFinalBattleEmblem(c.centerX + 620, circleY + 42, "demon");
-  }
-
-  drawFinalBattleEmblem(x, y, type) {
-    const context = this.context;
-    context.save();
-    context.translate(x, y);
-    context.globalCompositeOperation = "lighter";
-    context.globalAlpha = 0.62;
-    context.strokeStyle = type === "hero" ? "#a8e8ff" : "#ff4f8a";
-    context.fillStyle = type === "hero" ? "rgba(125,210,255,0.11)" : "rgba(190,30,92,0.14)";
-    context.lineWidth = 6;
-    context.beginPath();
-    context.ellipse(0, 0, 120, 44, 0, 0, Math.PI * 2);
-    context.fill();
-    context.stroke();
-    context.lineWidth = 5;
-    context.beginPath();
-    if (type === "hero") {
-      context.moveTo(0, -30);
-      context.lineTo(0, 30);
-      context.moveTo(-48, 0);
-      context.quadraticCurveTo(-22, -28, 0, -3);
-      context.quadraticCurveTo(22, -28, 48, 0);
-      context.moveTo(-58, 18);
-      context.quadraticCurveTo(-20, 34, 0, 8);
-      context.quadraticCurveTo(20, 34, 58, 18);
-    } else {
-      context.moveTo(0, -35);
-      context.lineTo(32, -6);
-      context.lineTo(18, 32);
-      context.lineTo(0, 12);
-      context.lineTo(-18, 32);
-      context.lineTo(-32, -6);
-      context.closePath();
-      context.moveTo(-46, -14);
-      context.quadraticCurveTo(-74, -42, -98, -10);
-      context.moveTo(46, -14);
-      context.quadraticCurveTo(74, -42, 98, -10);
-    }
-    context.stroke();
-    context.restore();
-  }
-
-  drawHud() {
-    const context = this.context;
-    const centerX = GAME_CONFIG.width * 0.5;
-    context.save();
-    context.fillStyle = "rgba(21, 29, 38, 0.72)";
-    this.roundRect(context, centerX - 248, 18, 496, 58, 8);
-    context.fill();
-    context.fillStyle = "#fff7df";
-    context.font = "bold 24px Meiryo, sans-serif";
-    context.textAlign = "center";
-    context.fillText(this.message, centerX, 44);
-    context.font = "15px Meiryo, sans-serif";
-    context.fillStyle = this.input.gamepadConnected ? "#c6ff9a" : "#f7d8a8";
-    context.fillText(this.input.getGamepadStatusText(), centerX, 66);
-    context.restore();
-  }
-
   drawSpiritGauges() {
-    if (!this.spiritPoints) return;
-    const context = this.context;
-    const max = GAME_CONFIG.battle.spiritMax;
-    const drawGauge = (team, x, y, color, label) => {
-      const value = Math.max(0, Math.min(max, this.spiritPoints[team] || 0));
-      const ratio = value / max;
-      const full = value >= max;
-      context.save();
-      context.fillStyle = "rgba(21, 29, 38, 0.72)";
-      this.roundRect(context, x, y, 270, 42, 8);
-      context.fill();
-      context.strokeStyle = full ? "#fff36a" : "rgba(255,255,255,0.42)";
-      context.lineWidth = full ? 4 : 2;
-      context.stroke();
-      context.fillStyle = "rgba(255,255,255,0.18)";
-      this.roundRect(context, x + 78, y + 12, 150, 16, 6);
-      context.fill();
-      context.fillStyle = full ? "#fff36a" : color;
-      this.roundRect(context, x + 78, y + 12, 150 * ratio, 16, 6);
-      context.fill();
-      context.fillStyle = "#fff7df";
-      context.font = "bold 15px Meiryo, sans-serif";
-      context.textAlign = "left";
-      context.fillText(label, x + 12, y + 27);
-      context.textAlign = "right";
-      const displayValue = Math.floor(value * 10) / 10;
-      context.fillText(`${displayValue.toFixed(Number.isInteger(displayValue) ? 0 : 1)}/${max}`, x + 258, y + 27);
-      context.restore();
-    };
-    drawGauge("left", 18, 6, "#3087f2", "1P 気合");
-    drawGauge("right", GAME_CONFIG.width - 288, 6, "#f05a45", (this.gameMode === "single" || this.gameMode === "oneOnOneSingle") ? "CPU 気合" : "2P 気合");
+    GameUi.spirit(this);
   }
 
   drawOneOnOneRoundFlags() {
-    if (!this.isOneOnOneMode() || !this.oneOnOneRoundWins) return;
-
-    const target = this.oneOnOneRoundTarget || 3;
-    const panelY = 54;
-    const drawFlagSet = (team, x, color, label) => {
-      const wins = this.oneOnOneRoundWins[team] || 0;
-      const panelWidth = 136;
-      const panelHeight = 34;
-
-      this.context.save();
-      this.context.fillStyle = "rgba(21, 29, 38, 0.72)";
-      this.roundRect(this.context, x - 10, panelY - 13, panelWidth, panelHeight, 7);
-      this.context.fill();
-      this.context.strokeStyle = "rgba(255, 247, 216, 0.78)";
-      this.context.lineWidth = 2;
-      this.context.stroke();
-
-      this.context.font = "bold 15px Meiryo, sans-serif";
-      this.context.fillStyle = "#fff7d8";
-      this.context.textAlign = "left";
-      this.context.textBaseline = "middle";
-      this.context.fillText(label, x, panelY + 3);
-
-      for (let i = 0; i < target; i++) {
-        const flagX = x + 40 + i * 27;
-        const flagY = panelY - 6;
-        this.context.strokeStyle = "#fff7d8";
-        this.context.lineWidth = 2;
-        this.context.beginPath();
-        this.context.moveTo(flagX, flagY - 1);
-        this.context.lineTo(flagX, flagY + 18);
-        this.context.stroke();
-
-        this.context.beginPath();
-        this.context.moveTo(flagX + 1, flagY - 1);
-        this.context.lineTo(flagX + 19, flagY + 3);
-        this.context.lineTo(flagX + 1, flagY + 9);
-        this.context.closePath();
-        this.context.fillStyle = i < wins ? color : "rgba(230, 230, 230, 0.36)";
-        this.context.fill();
-        this.context.strokeStyle = i < wins ? "rgba(255,255,255,0.9)" : "rgba(255,255,255,0.35)";
-        this.context.lineWidth = 1;
-        this.context.stroke();
-      }
-      this.context.restore();
-    };
-
-    drawFlagSet("left", GAME_CONFIG.width * 0.5 - 214, "#4b8df6", "1P");
-    drawFlagSet("right", GAME_CONFIG.width * 0.5 + 86, "#e45a48", this.gameMode === "oneOnOneSingle" ? "CPU" : "2P");
+    GameUi.flags(this);
   }
 
   getTeamHpSummary(team) {
@@ -11200,113 +8776,19 @@ class DodgeballGame {
   }
 
   drawTeamHpAdvantageGraph() {
-    const context = this.context;
     const left = this.getTeamHpSummary(this.leftTeam);
     const right = this.getTeamHpSummary(this.rightTeam);
     const totalCurrent = left.current + right.current;
     const leftShare = totalCurrent > 0 ? left.current / totalCurrent : 0.5;
-    const rightShare = 1 - leftShare;
-
-    const width = 650;
-    const height = 38;
-    const x = (GAME_CONFIG.width - width) / 2;
-    const y = 6;
-    const barX = x + 14;
-    const barY = y + 9;
-    const barW = width - 28;
-    const barH = 20;
-    const dividerX = barX + barW * leftShare;
-
-    context.save();
-    context.fillStyle = "rgba(21, 29, 38, 0.74)";
-    this.roundRect(context, x, y, width, height, 8);
-    context.fill();
-    context.strokeStyle = "rgba(255,255,255,0.42)";
-    context.lineWidth = 2;
-    context.stroke();
-
-    context.fillStyle = "rgba(255,255,255,0.18)";
-    this.roundRect(context, barX, barY, barW, barH, 6);
-    context.fill();
-
-    context.save();
-    this.roundRect(context, barX, barY, barW, barH, 6);
-    context.clip();
-    const leftGradient = context.createLinearGradient(barX, barY, dividerX, barY);
-    leftGradient.addColorStop(0, "#2d87ff");
-    leftGradient.addColorStop(1, "#64c4ff");
-    context.fillStyle = leftGradient;
-    context.fillRect(barX, barY, Math.max(0, barW * leftShare), barH);
-
-    const rightGradient = context.createLinearGradient(dividerX, barY, barX + barW, barY);
-    rightGradient.addColorStop(0, "#ff8a61");
-    rightGradient.addColorStop(1, "#f03e3e");
-    context.fillStyle = rightGradient;
-    context.fillRect(dividerX, barY, Math.max(0, barW * rightShare), barH);
-    context.restore();
-
-    context.strokeStyle = "rgba(255,255,255,0.72)";
-    context.lineWidth = 2;
-    context.beginPath();
-    context.moveTo(dividerX, barY - 3);
-    context.lineTo(dividerX, barY + barH + 3);
-    context.stroke();
-
-    context.strokeStyle = "rgba(255,255,255,0.34)";
-    context.lineWidth = 1;
-    const centerMarkerX = barX + barW * 0.5;
-    context.beginPath();
-    context.moveTo(centerMarkerX, barY - 4);
-    context.lineTo(centerMarkerX, barY + barH + 4);
-    context.stroke();
-
-    context.font = "bold 14px Meiryo, sans-serif";
-    context.textBaseline = "middle";
-    context.shadowColor = "rgba(0,0,0,0.72)";
-    context.shadowBlur = 4;
-    context.shadowOffsetX = 1;
-    context.shadowOffsetY = 1;
-    context.textAlign = "left";
-    context.fillStyle = "#ffffff";
-    context.fillText(`1P ${left.current}/${left.max}`, barX + 12, barY + barH / 2);
-    context.textAlign = "right";
-    context.fillText(`${(this.gameMode === "single" || this.gameMode === "oneOnOneSingle") ? "CPU" : "2P"} ${right.current}/${right.max}`, barX + barW - 12, barY + barH / 2);
-    context.restore();
+    GameUi.hp(this, left, right, leftShare);
   }
 
   drawMatchTitleButton() {
-    const context = this.context;
-    const rect = this.getMatchTitleButtonRect();
-    context.save();
-    context.fillStyle = "rgba(31, 38, 36, 0.82)";
-    context.strokeStyle = "rgba(255, 247, 188, 0.9)";
-    context.lineWidth = 3;
-    this.roundRect(context, rect.x, rect.y, rect.w, rect.h, 8);
-    context.fill();
-    context.stroke();
-    context.textAlign = "center";
-    context.textBaseline = "middle";
-    context.fillStyle = "#fff7d7";
-    context.font = "bold 15px Meiryo, sans-serif";
-    context.fillText("TITLE", rect.x + rect.w * 0.5, rect.y + rect.h * 0.5);
-    context.restore();
+    GameUi.titleButton(this);
   }
 
   drawGamepadButtonMonitor() {
-    const context = this.context;
-    const text = this.input.getPressedButtonText();
-    context.save();
-    context.font = "bold 16px Meiryo, sans-serif";
-    context.textAlign = "right";
-    const width = Math.max(190, context.measureText(text).width + 28);
-    const x = GAME_CONFIG.width - width - 14;
-    const y = GAME_CONFIG.height - 46;
-    context.fillStyle = "rgba(20, 26, 36, 0.72)";
-    this.roundRect(context, x, y, width, 32, 7);
-    context.fill();
-    context.fillStyle = "#fff7df";
-    context.fillText(text, GAME_CONFIG.width - 28, y + 22);
-    context.restore();
+    GameUi.gamepad(this);
   }
 
   drawShotMultiplierDebug() {
@@ -11327,7 +8809,7 @@ class DodgeballGame {
     const measuredLines = [text, shotLabel, ...defenseLines];
     const width = Math.max(156, ...measuredLines.map((line) => context.measureText(line).width + 34));
     const x = 14;
-    const y = 14;
+    const y = GAME_CONFIG.height - height - 14;
     context.fillStyle = "rgba(20, 26, 36, 0.72)";
     this.roundRect(context, x, y, width, height, 7);
     context.fill();
@@ -11372,9 +8854,8 @@ class DodgeballGame {
       const ballY = player.y - player.jumpZ - 38;
 
       context.save();
-      context.globalCompositeOperation = "lighter";
-      context.globalAlpha = ready ? 0.44 + remainingRatio * 0.26 : 0.54;
-      context.strokeStyle = galeCounter ? "#7dffd8" : player.counterReadyTimer > 0 ? "#79e7ff" : "#fff36a";
+      context.globalAlpha = ready ? 0.64 + remainingRatio * 0.26 : 0.66;
+      context.strokeStyle = galeCounter ? "#08f1a9" : player.counterReadyTimer > 0 ? "#18bdff" : "#ffda26";
       context.lineWidth = 7 + intensity * 1.5;
       context.beginPath();
       context.ellipse(player.x, baseY, (54 + remainingRatio * 42) * pulse, (18 + remainingRatio * 10) * pulse, 0, 0, Math.PI * 2);
@@ -11439,30 +8920,12 @@ class DodgeballGame {
     for (const effect of this.effects) {
       if (effect.type === "hellfireBurn") continue;
       const progress = 1 - effect.life / effect.maxLife;
-      if (effect.type === "damageNumber") {
-        context.save();
-        context.globalAlpha = Math.max(0, 1 - progress);
-        context.textAlign = "center";
-        context.font = "bold 48px Meiryo, sans-serif";
-        context.lineWidth = 8;
-        context.strokeStyle = "rgba(38, 50, 65, 0.86)";
-        context.fillStyle = effect.color;
-        context.strokeText(effect.text, effect.x, effect.y - progress * 58);
-        context.fillText(effect.text, effect.x, effect.y - progress * 58);
-        context.restore();
+      if (effect.type === "damageNumber" || effect.type === "catchResult") {
+        ShotArt.label(context, effect, progress);
         continue;
       }
-      if (effect.type === "catchResult") {
-        context.save();
-        context.globalAlpha = Math.max(0, 1 - progress);
-        context.textAlign = "center";
-        context.font = "bold 30px Meiryo, sans-serif";
-        context.lineWidth = 6;
-        context.strokeStyle = "rgba(30, 38, 48, 0.9)";
-        context.fillStyle = effect.color;
-        context.strokeText(effect.text, effect.x, effect.y - progress * 34);
-        context.fillText(effect.text, effect.x, effect.y - progress * 34);
-        context.restore();
+      if (ShotArt.hits[effect.type]) {
+        ShotArt.impact(context, effect, progress);
         continue;
       }
       if (effect.type === "bloodDrainLink") {
@@ -11483,7 +8946,6 @@ class DodgeballGame {
         const dirY = dy / distance;
         const flow = progress * 1.9;
         context.save();
-        context.globalCompositeOperation = "lighter";
         context.lineCap = "round";
 
         const sourceRadius = 34 * intensity + progress * 22;
@@ -11589,7 +9051,6 @@ class DodgeballGame {
         const radius = 26 + progress * 132;
         const colors = ["#ff6655", "#68e8ff", "#ffd83d"];
         context.save();
-        context.globalCompositeOperation = "lighter";
         context.translate(effect.x, effect.y);
         context.globalAlpha = Math.max(0, 1 - progress);
         context.fillStyle = `rgba(255,255,255,${Math.max(0, 0.72 - progress * 1.5)})`;
@@ -11620,41 +9081,9 @@ class DodgeballGame {
         context.restore();
         continue;
       }
-      if (effect.type === "tripleImpact") {
-        const radius = 30 + progress * 142;
-        const colors = ["#ff6655", "#68e8ff", "#ffd83d"];
-        context.save();
-        context.globalCompositeOperation = "lighter";
-        context.translate(effect.x, effect.y);
-        context.globalAlpha = Math.max(0, 1 - progress);
-        context.fillStyle = `rgba(255,255,255,${Math.max(0, 0.86 - progress * 1.5)})`;
-        context.beginPath();
-        context.arc(0, 0, 48, 0, Math.PI * 2);
-        context.fill();
-        for (let index = 0; index < 3; index += 1) {
-          const angle = -Math.PI * 0.5 + index * Math.PI * 2 / 3;
-          context.strokeStyle = colors[index];
-          context.lineWidth = 14 - progress * 8;
-          context.beginPath();
-          context.arc(Math.cos(angle) * radius * 0.18, Math.sin(angle) * radius * 0.18, radius * (0.82 + index * 0.09), 0, Math.PI * 2);
-          context.stroke();
-        }
-        context.strokeStyle = "#ffffff";
-        context.lineWidth = 6;
-        for (let index = 0; index < 18; index += 1) {
-          const angle = index * Math.PI * 2 / 18;
-          context.beginPath();
-          context.moveTo(Math.cos(angle) * radius * 0.38, Math.sin(angle) * radius * 0.38);
-          context.lineTo(Math.cos(angle) * radius * 1.35, Math.sin(angle) * radius * 1.35);
-          context.stroke();
-        }
-        context.restore();
-        continue;
-      }
       if (effect.type === "tripleSpark") {
         const radius = 18 + progress * 76;
         context.save();
-        context.globalCompositeOperation = "lighter";
         context.translate(effect.x, effect.y);
         context.globalAlpha = Math.max(0, 1 - progress);
         context.strokeStyle = effect.color;
@@ -11668,190 +9097,6 @@ class DodgeballGame {
         }
         context.restore();
         continue;
-      }
-      if (effect.type === "bananaImpact") {
-        const radius = 48 + progress * 168;
-        context.save();
-        context.globalCompositeOperation = "lighter";
-        context.translate(effect.x, effect.y);
-        context.globalAlpha = Math.max(0, 1 - progress);
-        context.fillStyle = `rgba(255,255,255,${Math.max(0, 0.8 - progress * 1.5)})`;
-        context.beginPath();
-        context.arc(0, 0, 42, 0, Math.PI * 2);
-        context.fill();
-        context.strokeStyle = "#fff4a6";
-        context.lineWidth = 22 - progress * 11;
-        context.beginPath();
-        context.arc(0, 0, radius, -Math.PI * 0.78, Math.PI * 0.78);
-        context.stroke();
-        context.strokeStyle = "#ffd000";
-        context.lineWidth = 11 - progress * 5;
-        context.beginPath();
-        context.arc(0, 0, radius * 1.18, -Math.PI * 0.74, Math.PI * 0.74);
-        context.stroke();
-        const colors = ["#ffffff", "#ffd83d", "#9be33f"];
-        for (let index = 0; index < 15; index += 1) {
-          const angle = index * Math.PI * 2 / 15;
-          context.strokeStyle = colors[index % colors.length];
-          context.lineWidth = 5;
-          context.beginPath();
-          context.moveTo(Math.cos(angle) * radius * 0.4, Math.sin(angle) * radius * 0.4);
-          context.lineTo(Math.cos(angle) * radius * 1.38, Math.sin(angle) * radius * 1.38);
-          context.stroke();
-        }
-        context.restore();
-        continue;
-      }
-      if (effect.type === "lockRocketImpact") {
-        const radius = 28 + progress * 165;
-        context.save();
-        context.translate(effect.x, effect.y);
-        context.globalAlpha = Math.max(0, 1 - progress);
-        context.globalCompositeOperation = "lighter";
-        context.strokeStyle = progress < 0.35 ? "#ffffff" : "#55dfff";
-        context.lineWidth = 14 - progress * 8;
-        context.beginPath();
-        context.arc(0, 0, radius, 0, Math.PI * 2);
-        context.stroke();
-        context.strokeStyle = "#ffca55";
-        context.lineWidth = 6;
-        for (let spark = 0; spark < 18; spark += 1) {
-          const angle = spark * Math.PI * 2 / 18 + progress * 0.6;
-          const inner = radius * 0.28;
-          const outer = radius * (1.05 + spark % 3 * 0.2);
-          context.beginPath();
-          context.moveTo(Math.cos(angle) * inner, Math.sin(angle) * inner);
-          context.lineTo(Math.cos(angle) * outer, Math.sin(angle) * outer);
-          context.stroke();
-        }
-        context.globalCompositeOperation = "source-over";
-        context.fillStyle = "rgba(75, 86, 92, 0.48)";
-        for (let smoke = 0; smoke < 8; smoke += 1) {
-          const angle = smoke * Math.PI * 2 / 8;
-          context.beginPath();
-          context.arc(
-            Math.cos(angle) * radius * 0.62,
-            Math.sin(angle) * radius * 0.38,
-            12 + progress * 18,
-            0,
-            Math.PI * 2
-          );
-          context.fill();
-        }
-        context.restore();
-        continue;
-      }
-      if (effect.type === "ufoSpinImpact") {
-        const radius = 26 + progress * 150;
-        context.save();
-        context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
-        context.globalAlpha = Math.max(0, 1 - progress);
-        context.strokeStyle = "#7cffcb";
-        context.lineWidth = 10 - progress * 6;
-        for (let ring = 0; ring < 4; ring += 1) {
-          context.save();
-          context.rotate(progress * (ring % 2 === 0 ? 4.5 : -3.8) + ring * 0.7);
-          context.beginPath();
-          context.ellipse(0, 0, radius * (0.48 + ring * 0.18), radius * (0.12 + ring * 0.04), 0, 0, Math.PI * 2);
-          context.stroke();
-          context.restore();
-        }
-        context.fillStyle = "rgba(88, 215, 255, 0.42)";
-        context.beginPath();
-        context.ellipse(0, 0, radius * 0.62, radius * 0.18, progress * 4, 0, Math.PI * 2);
-        context.fill();
-        context.strokeStyle = "#ffffff";
-        context.lineWidth = 4;
-        for (let spark = 0; spark < 12; spark += 1) {
-          const angle = spark * Math.PI * 2 / 12 + progress * 2;
-          context.beginPath();
-          context.moveTo(Math.cos(angle) * radius * 0.25, Math.sin(angle) * radius * 0.1);
-          context.lineTo(Math.cos(angle) * radius * 0.9, Math.sin(angle) * radius * 0.36);
-          context.stroke();
-        }
-        context.restore();
-        continue;
-      }
-      if (effect.type === "shieldImpact") {
-        const intensity = effect.intensity || 1;
-        const radius = (52 + progress * 218) * (0.82 + intensity * 0.2);
-        context.save();
-        context.globalCompositeOperation = "lighter";
-        context.translate(effect.x, effect.y);
-        context.globalAlpha = Math.max(0, 1 - progress);
-        context.fillStyle = `rgba(34, 6, 52, ${Math.max(0, 0.56 - progress * 0.3)})`;
-        context.beginPath();
-        context.arc(0, 0, radius * 0.82, 0, Math.PI * 2);
-        context.fill();
-        context.fillStyle = `rgba(255, 247, 160, ${Math.max(0, 0.24 - progress * 0.16)})`;
-        context.beginPath();
-        context.ellipse(0, 0, radius * 1.05, radius * 0.78, 0, 0, Math.PI * 2);
-        context.fill();
-        context.strokeStyle = "#f8fbff";
-        context.lineWidth = Math.max(5, 38 - progress * 20);
-        context.beginPath();
-        context.moveTo(0, -radius);
-        context.quadraticCurveTo(radius * 0.88, -radius * 0.65, radius * 0.78, radius * 0.1);
-        context.quadraticCurveTo(radius * 0.48, radius * 0.82, 0, radius * 1.02);
-        context.quadraticCurveTo(-radius * 0.48, radius * 0.82, -radius * 0.78, radius * 0.1);
-        context.quadraticCurveTo(-radius * 0.88, -radius * 0.65, 0, -radius);
-        context.closePath();
-        context.stroke();
-        context.strokeStyle = "#fff7a0";
-        context.lineWidth = Math.max(4, 22 - progress * 11);
-        context.beginPath();
-        context.moveTo(0, -radius * 1.18);
-        context.quadraticCurveTo(radius * 1.04, -radius * 0.78, radius * 0.96, radius * 0.12);
-        context.quadraticCurveTo(radius * 0.58, radius * 0.98, 0, radius * 1.24);
-        context.quadraticCurveTo(-radius * 0.58, radius * 0.98, -radius * 0.96, radius * 0.12);
-        context.quadraticCurveTo(-radius * 1.04, -radius * 0.78, 0, -radius * 1.18);
-        context.closePath();
-        context.stroke();
-        context.strokeStyle = "#9b2cff";
-        context.lineWidth = Math.max(3, 20 - progress * 9);
-        context.beginPath();
-        context.arc(0, 0, radius * 0.9, 0, Math.PI * 2);
-        context.stroke();
-        context.save();
-        context.rotate(progress * 2.2);
-        context.scale(1, 0.58);
-        context.strokeStyle = "#dff7ff";
-        context.lineWidth = Math.max(3, 12 - progress * 5);
-        for (let ring = 0; ring < 3; ring += 1) {
-          context.beginPath();
-          context.arc(0, 0, radius * (0.48 + ring * 0.22), 0, Math.PI * 2);
-          context.stroke();
-        }
-        context.restore();
-        context.strokeStyle = "#fff7a0";
-        context.lineWidth = Math.max(3, 10 - progress * 4);
-        context.beginPath();
-        context.moveTo(0, -radius * 0.82);
-        context.lineTo(0, radius * 0.72);
-        context.moveTo(-radius * 0.58, -radius * 0.08);
-        context.lineTo(radius * 0.58, -radius * 0.08);
-        context.stroke();
-        context.strokeStyle = "#ff304a";
-        context.lineWidth = Math.max(2, 8 - progress * 2);
-        for (let index = 0; index < 28; index += 1) {
-          const angle = index * Math.PI * 2 / 28 + progress * 1.1;
-          context.beginPath();
-          context.moveTo(Math.cos(angle) * radius * 0.28, Math.sin(angle) * radius * 0.28);
-          context.lineTo(Math.cos(angle) * radius * (1.1 + (index % 3) * 0.12), Math.sin(angle) * radius * (1.1 + (index % 3) * 0.12));
-          context.stroke();
-        }
-        context.fillStyle = "#ffffff";
-        for (let spark = 0; spark < 24; spark += 1) {
-          const angle = spark * Math.PI * 2 / 24 - progress * 3.2;
-          const dist = radius * (0.48 + (spark % 4) * 0.16);
-          context.globalAlpha = Math.max(0, (1 - progress) * (0.42 + (spark % 3) * 0.16));
-          context.beginPath();
-          context.arc(Math.cos(angle) * dist, Math.sin(angle) * dist, 3 + (spark % 3), 0, Math.PI * 2);
-          context.fill();
-        }
-        context.restore();
-        return;
       }
       if (effect.type === "witchWarp") {
         const intensity = effect.intensity || 1;
@@ -11887,95 +9132,12 @@ class DodgeballGame {
         context.restore();
         return;
       }
-      if (effect.type === "clockImpact") {
-        const radius = 34 + progress * 150;
-        context.save();
-        context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
-        context.globalAlpha = Math.max(0, 1 - progress);
-        context.strokeStyle = "#6affec";
-        context.lineWidth = 12 - progress * 7;
-        for (let gear = 0; gear < 3; gear += 1) {
-          context.save();
-          context.rotate((gear % 2 === 0 ? 1 : -1) * progress * 5 + gear * 1.7);
-          context.beginPath();
-          const gearRadius = radius * (0.55 + gear * 0.24);
-          for (let tooth = 0; tooth < 24; tooth += 1) {
-            const angle = tooth * Math.PI * 2 / 24;
-            const toothRadius = gearRadius * (tooth % 2 === 0 ? 1.16 : 0.9);
-            const px = Math.cos(angle) * toothRadius;
-            const py = Math.sin(angle) * toothRadius;
-            if (tooth === 0) context.moveTo(px, py);
-            else context.lineTo(px, py);
-          }
-          context.closePath();
-          context.stroke();
-          context.restore();
-        }
-        context.strokeStyle = "#fff06a";
-        context.lineWidth = 6;
-        for (let spark = 0; spark < 14; spark += 1) {
-          const angle = spark * Math.PI * 2 / 14;
-          context.beginPath();
-          context.moveTo(Math.cos(angle) * radius * 0.28, Math.sin(angle) * radius * 0.28);
-          context.lineTo(Math.cos(angle) * radius * 1.45, Math.sin(angle) * radius * 1.45);
-          context.stroke();
-        }
-        context.globalCompositeOperation = "source-over";
-        context.fillStyle = "rgba(68,255,229,0.72)";
-        for (let noise = 0; noise < 18; noise += 1) {
-          const nx = Math.sin(noise * 17.3) * radius * 1.15;
-          const ny = Math.cos(noise * 9.7) * radius * 0.72;
-          context.fillRect(nx, ny, 18 + noise % 4 * 8, 3 + noise % 3 * 2);
-        }
-        context.restore();
-        continue;
-      }
-      if (effect.type === "counterCatch") {
-        const intensity = effect.intensity || 1;
-        const radius = 30 + progress * (104 + intensity * 18);
-        context.save();
-        context.globalAlpha = Math.max(0, 1 - progress);
-        context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
-        context.fillStyle = `rgba(255,255,255,${Math.max(0, 0.72 - progress * 1.4)})`;
-        context.beginPath();
-        context.arc(0, 0, 46 + intensity * 9, 0, Math.PI * 2);
-        context.fill();
-        context.strokeStyle = progress < 0.35 ? "#ffffff" : "#79e7ff";
-        context.lineWidth = 14 + intensity * 2 - progress * 8;
-        context.beginPath();
-        context.arc(0, 0, radius, 0, Math.PI * 2);
-        context.stroke();
-        context.globalAlpha = Math.max(0, (1 - progress) * 0.72);
-        context.strokeStyle = "#1f6fff";
-        context.lineWidth = 7;
-        context.beginPath();
-        context.arc(0, 0, radius * 1.35, 0, Math.PI * 2);
-        context.stroke();
-        context.globalAlpha = Math.max(0, 1 - progress);
-        context.strokeStyle = "#fff36a";
-        context.lineWidth = 6;
-        const rayCount = 18 + Math.round(intensity * 2);
-        for (let index = 0; index < rayCount; index += 1) {
-          const angle = Math.PI * 2 * index / rayCount;
-          const inner = radius * 0.58;
-          const outer = radius * (index % 2 === 0 ? 1.5 : 1.2);
-          context.beginPath();
-          context.moveTo(Math.cos(angle) * inner, Math.sin(angle) * inner);
-          context.lineTo(Math.cos(angle) * outer, Math.sin(angle) * outer);
-          context.stroke();
-        }
-        context.restore();
-        continue;
-      }
       if (effect.type === "counterLaunch") {
         const intensity = effect.intensity || 1;
         const radius = 22 + progress * (112 + intensity * 18);
         context.save();
         context.globalAlpha = Math.max(0, 1 - progress);
         context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
         context.strokeStyle = "#ffffff";
         context.lineWidth = 14 - progress * 8;
         context.beginPath();
@@ -12002,7 +9164,6 @@ class DodgeballGame {
         const intensity = effect.intensity || 1;
         const radius = 28 + progress * (132 + intensity * 24);
         context.save();
-        context.globalCompositeOperation = "lighter";
         context.globalAlpha = Math.max(0, 1 - progress) * 0.9;
         context.translate(effect.x, effect.y);
         context.strokeStyle = "#7dffd8";
@@ -12028,148 +9189,11 @@ class DodgeballGame {
         context.restore();
         continue;
       }
-      if (effect.type === "counterImpact") {
-        const intensity = effect.intensity || 1;
-        const radius = 32 + progress * (126 + intensity * 24);
-        context.save();
-        context.globalAlpha = Math.max(0, 1 - progress);
-        context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
-        context.fillStyle = `rgba(255,255,255,${Math.max(0, 0.88 - progress * 1.5)})`;
-        context.beginPath();
-        context.arc(0, 0, 54 + intensity * 9, 0, Math.PI * 2);
-        context.fill();
-        context.strokeStyle = "#bdf8ff";
-        context.lineWidth = 16 - progress * 9;
-        context.beginPath();
-        context.arc(0, 0, radius, 0, Math.PI * 2);
-        context.stroke();
-        context.strokeStyle = "#ffffff";
-        context.lineWidth = 13 - progress * 6;
-        context.beginPath();
-        context.moveTo(-radius * 1.35, 0);
-        context.lineTo(radius * 1.35, 0);
-        context.moveTo(0, -radius * 1.35);
-        context.lineTo(0, radius * 1.35);
-        context.stroke();
-        context.strokeStyle = "#fff36a";
-        context.lineWidth = 6;
-        for (let index = 0; index < 16; index += 1) {
-          const angle = Math.PI * 2 * index / 16;
-          context.beginPath();
-          context.moveTo(Math.cos(angle) * radius * 0.52, Math.sin(angle) * radius * 0.52);
-          context.lineTo(Math.cos(angle) * radius * 1.42, Math.sin(angle) * radius * 1.42);
-          context.stroke();
-        }
-        context.globalCompositeOperation = "source-over";
-        context.fillStyle = "rgba(152,112,56,0.55)";
-        for (let index = 0; index < 12; index += 1) {
-          const angle = Math.PI * 2 * index / 12;
-          const distance = 34 + progress * (76 + index % 3 * 14);
-          context.beginPath();
-          context.ellipse(
-            Math.cos(angle) * distance,
-            52 + Math.sin(angle) * distance * 0.28,
-            12 + progress * 12,
-            7 + progress * 7,
-            angle,
-            0,
-            Math.PI * 2
-          );
-          context.fill();
-        }
-        context.restore();
-        continue;
-      }
-      if (effect.type === "galeCounterImpact") {
-        const intensity = effect.intensity || 1;
-        const radius = 38 + progress * (154 + intensity * 28);
-        context.save();
-        context.globalAlpha = Math.max(0, 1 - progress);
-        context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
-        context.strokeStyle = "#7dffd8";
-        context.fillStyle = "rgba(125,255,216,0.18)";
-        context.lineWidth = 16 - progress * 8;
-        context.beginPath();
-        context.arc(0, 0, radius, 0, Math.PI * 2);
-        context.fill();
-        context.stroke();
-        context.strokeStyle = "#ffffff";
-        context.lineCap = "round";
-        for (let index = 0; index < 18; index += 1) {
-          const angle = progress * Math.PI * 3 + index * Math.PI * 2 / 18;
-          const inner = radius * 0.28;
-          const outer = radius * (1.12 + (index % 3) * 0.14);
-          context.lineWidth = index % 2 === 0 ? 6 : 3;
-          context.beginPath();
-          context.moveTo(Math.cos(angle) * inner, Math.sin(angle) * inner);
-          context.quadraticCurveTo(
-            Math.cos(angle + 0.45) * radius * 0.72,
-            Math.sin(angle + 0.45) * radius * 0.72,
-            Math.cos(angle + 0.18) * outer,
-            Math.sin(angle + 0.18) * outer
-          );
-          context.stroke();
-        }
-        context.restore();
-        continue;
-      }
-      if (effect.type === "kiaiImpact") {
-        const radius = 34 + progress * 138;
-        context.save();
-        context.globalAlpha = Math.max(0, 1 - progress);
-        context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
-        context.fillStyle = "rgba(255, 224, 92, 0.22)";
-        context.strokeStyle = progress < 0.38 ? "#ffffff" : "#ffd83d";
-        context.lineWidth = 15 - progress * 8;
-        context.shadowColor = "#ff8a32";
-        context.shadowBlur = 24;
-        context.beginPath();
-        context.arc(0, 0, radius, 0, Math.PI * 2);
-        context.fill();
-        context.stroke();
-
-        context.shadowBlur = 0;
-        context.strokeStyle = "#fff6b5";
-        context.lineWidth = 7;
-        for (let index = 0; index < 20; index += 1) {
-          const angle = index * Math.PI * 0.1;
-          const inner = radius * 0.34;
-          const outer = radius * (index % 2 === 0 ? 1.22 : 0.94);
-          context.beginPath();
-          context.moveTo(Math.cos(angle) * inner, Math.sin(angle) * inner);
-          context.lineTo(Math.cos(angle) * outer, Math.sin(angle) * outer);
-          context.stroke();
-        }
-
-        context.globalCompositeOperation = "source-over";
-        context.fillStyle = "rgba(180, 119, 52, 0.48)";
-        for (let index = 0; index < 12; index += 1) {
-          const angle = Math.PI * 2 * index / 12;
-          const distance = 34 + progress * (70 + index % 3 * 18);
-          context.beginPath();
-          context.ellipse(
-            Math.cos(angle) * distance,
-            44 + Math.sin(angle) * distance * 0.32,
-            13 + progress * 10,
-            7 + progress * 6,
-            angle,
-            0,
-            Math.PI * 2
-          );
-          context.fill();
-        }
-        context.restore();
-        continue;
-      }
       if (effect.type === "braveSlashLaunch") {
         const radius = 32 + progress * 150;
         context.save();
         context.globalAlpha = Math.max(0, 1 - progress);
         context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
         context.fillStyle = "rgba(255, 253, 241, 0.24)";
         context.beginPath();
         context.ellipse(0, 0, radius * 0.78, radius * 0.18, 0, 0, Math.PI * 2);
@@ -12210,7 +9234,6 @@ class DodgeballGame {
         context.save();
         context.globalAlpha = Math.max(0, 1 - progress);
         context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
         context.fillStyle = "rgba(255,255,255,0.22)";
         context.fillRect(-radius * 0.55, -radius * 0.2, radius * 1.15, radius * 0.4);
         context.strokeStyle = "#1b1110";
@@ -12256,7 +9279,6 @@ class DodgeballGame {
           context.ellipse(x, 18 + Math.sin(index) * 6, 22 + progress * 10, 8 + progress * 4, 0, 0, Math.PI * 2);
           context.fill();
         }
-        context.globalCompositeOperation = "lighter";
         context.strokeStyle = "#d9442e";
         context.lineWidth = 6 - progress * 2;
         context.beginPath();
@@ -12265,156 +9287,10 @@ class DodgeballGame {
         context.restore();
         continue;
       }
-      if (effect.type === "braveSlashImpact") {
-        const radius = 30 + progress * 150;
-        context.save();
-        context.globalAlpha = Math.max(0, 1 - progress);
-        context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
-        context.fillStyle = "rgba(255, 216, 61, 0.16)";
-        context.strokeStyle = progress < 0.42 ? "#ffffff" : "#ffd83d";
-        context.lineWidth = 13 - progress * 6;
-        context.shadowColor = "#ffd83d";
-        context.shadowBlur = 28;
-        context.beginPath();
-        context.arc(0, 0, radius, 0, Math.PI * 2);
-        context.fill();
-        context.stroke();
-
-        context.shadowBlur = 0;
-        context.lineCap = "round";
-        context.strokeStyle = "#ffffff";
-        context.lineWidth = 14 - progress * 7;
-        context.beginPath();
-        context.moveTo(-18, -radius * 0.9);
-        context.lineTo(14, radius * 0.92);
-        context.stroke();
-        context.strokeStyle = "#ffd83d";
-        context.lineWidth = 8 - progress * 3;
-        context.beginPath();
-        context.moveTo(-118 - progress * 28, 0);
-        context.lineTo(138 + progress * 62, 0);
-        context.stroke();
-
-        context.fillStyle = "#fffdf1";
-        for (let index = 0; index < 18; index += 1) {
-          const angle = index * Math.PI * 2 / 18;
-          const outer = radius * (0.42 + (index % 4) * 0.14);
-          context.beginPath();
-          if (index % 3 === 0) {
-            context.moveTo(Math.cos(angle) * outer, Math.sin(angle) * outer);
-            context.lineTo(Math.cos(angle + 0.18) * (outer + 12), Math.sin(angle + 0.18) * (outer + 12));
-            context.lineTo(Math.cos(angle - 0.18) * (outer + 12), Math.sin(angle - 0.18) * (outer + 12));
-            context.closePath();
-          } else {
-            context.arc(Math.cos(angle) * outer, Math.sin(angle) * outer, 3 + index % 2, 0, Math.PI * 2);
-          }
-          context.fill();
-        }
-        context.restore();
-        continue;
-      }
-      if (effect.type === "gigaBreakImpact") {
-        const radius = 46 + progress * 178;
-        context.save();
-        context.globalAlpha = Math.max(0, 1 - progress);
-        context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
-        context.fillStyle = "rgba(88, 28, 18, 0.22)";
-        context.strokeStyle = "#1b1110";
-        context.lineWidth = 20 - progress * 9;
-        context.beginPath();
-        context.ellipse(0, 38, radius * 1.1, radius * 0.36, 0, 0, Math.PI * 2);
-        context.fill();
-        context.stroke();
-        context.strokeStyle = "#ffffff";
-        context.lineWidth = 9 - progress * 4;
-        context.beginPath();
-        context.moveTo(-radius * 0.92, -radius * 0.18);
-        context.lineTo(radius * 0.92, radius * 0.12);
-        context.moveTo(-radius * 0.72, radius * 0.16);
-        context.lineTo(radius * 0.74, -radius * 0.18);
-        context.stroke();
-        context.lineCap = "round";
-        for (let index = 0; index < 14; index += 1) {
-          const angle = -0.8 + index * Math.PI * 1.6 / 13;
-          const inner = radius * 0.22;
-          const outer = radius * (0.78 + (index % 3) * 0.16);
-          context.strokeStyle = index % 2 === 0 ? "#ffb347" : "#d9442e";
-          context.lineWidth = 7 - progress * 2;
-          context.beginPath();
-          context.moveTo(Math.cos(angle) * inner, 34 + Math.sin(angle) * inner * 0.34);
-          context.lineTo(Math.cos(angle) * outer, 34 + Math.sin(angle) * outer * 0.34);
-          context.stroke();
-        }
-        context.globalCompositeOperation = "source-over";
-        context.fillStyle = "rgba(80, 54, 38, 0.48)";
-        for (let index = 0; index < 12; index += 1) {
-          const angle = Math.PI * 2 * index / 12;
-          const dist = 36 + progress * (92 + (index % 3) * 18);
-          context.beginPath();
-          context.ellipse(Math.cos(angle) * dist, 48 + Math.sin(angle) * dist * 0.24, 15 + progress * 10, 8 + progress * 5, angle, 0, Math.PI * 2);
-          context.fill();
-        }
-        context.restore();
-        continue;
-      }
-      if (effect.type === "fireballImpact") {
-        const radius = 36 + progress * 122;
-        context.save();
-        context.globalAlpha = Math.max(0, 1 - progress);
-        context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
-        context.fillStyle = "rgba(255, 104, 24, 0.34)";
-        context.strokeStyle = progress < 0.38 ? "#fff0a0" : "#ff7a1f";
-        context.lineWidth = 14 - progress * 7;
-        context.beginPath();
-        context.arc(0, 0, radius, 0, Math.PI * 2);
-        context.fill();
-        context.stroke();
-        context.fillStyle = "#ff4a16";
-        for (let index = 0; index < 18; index += 1) {
-          const angle = index * Math.PI * 2 / 18;
-          const dist = radius * (0.36 + (index % 4) * 0.18);
-          context.beginPath();
-          context.arc(Math.cos(angle) * dist, Math.sin(angle) * dist, 5 + index % 4, 0, Math.PI * 2);
-          context.fill();
-        }
-        context.restore();
-        continue;
-      }
-      if (effect.type === "holyLanceImpact") {
-        const radius = 34 + progress * 132;
-        context.save();
-        context.globalAlpha = Math.max(0, 1 - progress);
-        context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
-        context.fillStyle = "rgba(255, 255, 255, 0.18)";
-        context.strokeStyle = "#fff4a8";
-        context.lineWidth = 8 - progress * 3;
-        for (let petal = 0; petal < 8; petal += 1) {
-          const angle = petal * Math.PI * 2 / 8;
-          context.save();
-          context.rotate(angle);
-          context.beginPath();
-          context.ellipse(radius * 0.42, 0, radius * 0.34, radius * 0.1, 0, 0, Math.PI * 2);
-          context.fill();
-          context.stroke();
-          context.restore();
-        }
-        context.strokeStyle = "#ffffff";
-        context.lineWidth = 5;
-        context.beginPath();
-        context.arc(0, 0, radius * 0.5, 0, Math.PI * 2);
-        context.stroke();
-        context.restore();
-        continue;
-      }
       if (effect.type === "fireballBurn") {
         context.save();
         context.globalAlpha = Math.max(0, 1 - progress) * 0.7;
         context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
         context.fillStyle = "#ff7a1f";
         context.beginPath();
         context.ellipse(0, 0, 42 + progress * 16, 14 + progress * 5, 0, 0, Math.PI * 2);
@@ -12429,150 +9305,11 @@ class DodgeballGame {
         context.restore();
         continue;
       }
-      if (effect.type === "shiningArrowImpact") {
-        const radius = 26 + progress * 110;
-        context.save();
-        context.globalAlpha = Math.max(0, 1 - progress);
-        context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
-        context.strokeStyle = "#ffe36a";
-        context.lineWidth = 6 - progress * 2;
-        context.lineCap = "round";
-        context.beginPath();
-        context.moveTo(-96 - progress * 28, 0);
-        context.lineTo(112 + progress * 54, 0);
-        context.stroke();
-        context.strokeStyle = "#ffffff";
-        context.lineWidth = 3;
-        context.beginPath();
-        context.moveTo(-62, -18);
-        context.lineTo(62 + progress * 28, 18);
-        context.moveTo(-62, 18);
-        context.lineTo(62 + progress * 28, -18);
-        context.stroke();
-        context.fillStyle = "rgba(255,227,106,0.18)";
-        context.beginPath();
-        context.arc(0, 0, radius, 0, Math.PI * 2);
-        context.fill();
-        context.restore();
-        continue;
-      }
-      if (effect.type === "hundredRushImpact") {
-        const intensity = effect.intensity || 1;
-        const radius = (46 + progress * 188) * intensity;
-        context.save();
-        context.globalAlpha = Math.max(0, 1 - progress);
-        context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
-        context.fillStyle = "rgba(255,255,255,0.18)";
-        context.beginPath();
-        context.ellipse(0, 22, radius * 1.04, radius * 0.34, 0, 0, Math.PI * 2);
-        context.fill();
-        context.strokeStyle = "#ffffff";
-        context.lineWidth = 18 - progress * 8;
-        context.beginPath();
-        context.arc(0, 0, radius, 0, Math.PI * 2);
-        context.stroke();
-        context.strokeStyle = "#cfd7ff";
-        context.lineWidth = 8;
-        context.lineCap = "round";
-        for (let index = 0; index < 30; index += 1) {
-          const angle = index * Math.PI * 2 / 30;
-          const inner = radius * 0.28;
-          const outer = radius * (0.9 + (index % 4) * 0.12);
-          context.beginPath();
-          context.moveTo(Math.cos(angle) * inner, Math.sin(angle) * inner);
-          context.lineTo(Math.cos(angle) * outer, Math.sin(angle) * outer);
-          context.stroke();
-        }
-        context.strokeStyle = "#ffffff";
-        context.lineWidth = 10 - progress * 4;
-        for (let fist = -3; fist <= 3; fist += 1) {
-          context.beginPath();
-          context.moveTo(-radius * 0.92, fist * 16);
-          context.quadraticCurveTo(-radius * 0.14, fist * 5, radius * 0.92, -fist * 11);
-          context.stroke();
-        }
-        context.fillStyle = "rgba(255,255,255,0.62)";
-        for (let fist = 0; fist < 8; fist += 1) {
-          const angle = -0.35 + fist * Math.PI * 2 / 8;
-          const x = Math.cos(angle) * radius * (0.34 + (fist % 3) * 0.12);
-          const y = Math.sin(angle) * radius * 0.32;
-          context.beginPath();
-          context.ellipse(x, y, 20 - progress * 7, 12 - progress * 4, angle, 0, Math.PI * 2);
-          context.fill();
-        }
-        context.globalCompositeOperation = "source-over";
-        context.globalAlpha = Math.max(0, 1 - progress) * 0.56;
-        context.fillStyle = "rgba(92,70,46,0.5)";
-        for (let dust = 0; dust < 10; dust += 1) {
-          const x = -radius * 0.45 + dust * radius * 0.1;
-          context.beginPath();
-          context.ellipse(x, 38 + Math.sin(dust) * 5, 18 + progress * 14, 7 + progress * 4, 0, 0, Math.PI * 2);
-          context.fill();
-        }
-        context.restore();
-        continue;
-      }
-      if (effect.type === "qigongShotImpact") {
-        const radius = 26 + progress * 86;
-        context.save();
-        context.globalAlpha = Math.max(0, 1 - progress) * 0.88;
-        context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
-        context.strokeStyle = "#ffffff";
-        context.lineWidth = 8 - progress * 4;
-        context.beginPath();
-        context.arc(0, 0, radius, 0, Math.PI * 2);
-        context.stroke();
-        context.strokeStyle = "#cfd7ff";
-        context.lineWidth = 4;
-        for (let index = 0; index < 10; index += 1) {
-          const angle = index * Math.PI * 2 / 10;
-          context.beginPath();
-          context.moveTo(Math.cos(angle) * radius * 0.35, Math.sin(angle) * radius * 0.35);
-          context.lineTo(Math.cos(angle) * radius * 1.08, Math.sin(angle) * radius * 1.08);
-          context.stroke();
-        }
-        context.restore();
-        continue;
-      }
-      if (effect.type === "heroStraightImpact") {
-        const intensity = effect.intensity || 1;
-        const radius = (22 + progress * 74) * intensity;
-        context.save();
-        context.globalAlpha = Math.max(0, 1 - progress) * 0.82;
-        context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
-        context.strokeStyle = "#8ffcff";
-        context.lineWidth = 5 - progress * 2;
-        context.beginPath();
-        context.arc(0, 0, radius * 0.72, 0, Math.PI * 2);
-        context.stroke();
-        context.strokeStyle = "#fff4a8";
-        context.lineWidth = 3;
-        context.beginPath();
-        context.ellipse(0, 0, radius * 1.06, radius * 0.34, -0.42, 0, Math.PI * 2);
-        context.stroke();
-        context.fillStyle = "#ffffff";
-        for (let index = 0; index < 8; index += 1) {
-          const angle = index * Math.PI * 2 / 8;
-          const inner = radius * 0.22;
-          const outer = radius * (0.82 + (index % 2) * 0.16);
-          context.beginPath();
-          context.moveTo(Math.cos(angle) * inner, Math.sin(angle) * inner);
-          context.lineTo(Math.cos(angle) * outer, Math.sin(angle) * outer);
-          context.stroke();
-        }
-        context.restore();
-        continue;
-      }
       if (effect.type === "melodyShotImpact") {
         const radius = (24 + progress * 88) * (effect.intensity || 1);
         context.save();
         context.globalAlpha = Math.max(0, 1 - progress) * 0.82;
         context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
         context.strokeStyle = "#ffd83d";
         context.lineWidth = 5 - progress * 2;
         context.beginPath();
@@ -12604,7 +9341,6 @@ class DodgeballGame {
         context.save();
         context.globalAlpha = Math.max(0, 1 - progress) * 0.88;
         context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
         context.fillStyle = "rgba(216,182,255,0.42)";
         context.beginPath();
         context.arc(0, 0, radius * 0.75, 0, Math.PI * 2);
@@ -12624,38 +9360,6 @@ class DodgeballGame {
         context.beginPath();
         context.arc(0, 0, Math.max(3, radius * 0.16), 0, Math.PI * 2);
         context.fill();
-        context.restore();
-        continue;
-      }
-      if (effect.type === "witchSparkImpact") {
-        const radius = (18 + progress * 70) * (effect.intensity || 1);
-        context.save();
-        context.globalAlpha = Math.max(0, 1 - progress) * 0.86;
-        context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
-        context.strokeStyle = "#d8b6ff";
-        context.lineWidth = 5 - progress * 2;
-        context.beginPath();
-        context.arc(0, 0, radius * 0.52, 0, Math.PI * 2);
-        context.stroke();
-        context.strokeStyle = "#9b2cff";
-        context.lineWidth = 3;
-        context.beginPath();
-        context.ellipse(0, 0, radius * 0.95, radius * 0.32, progress * 1.7, 0, Math.PI * 2);
-        context.stroke();
-        context.fillStyle = "#f0d7ff";
-        for (let index = 0; index < 8; index += 1) {
-          const angle = index * Math.PI * 2 / 8 + progress * 1.2;
-          const inner = radius * 0.18;
-          const outer = radius * (0.72 + (index % 2) * 0.2);
-          context.beginPath();
-          context.moveTo(Math.cos(angle) * inner, Math.sin(angle) * inner);
-          context.lineTo(Math.cos(angle) * outer, Math.sin(angle) * outer);
-          context.stroke();
-          context.beginPath();
-          context.arc(Math.cos(angle) * outer, Math.sin(angle) * outer, 2.5, 0, Math.PI * 2);
-          context.fill();
-        }
         context.restore();
         continue;
       }
@@ -12708,7 +9412,6 @@ class DodgeballGame {
         context.save();
         context.globalAlpha = Math.max(0, 1 - progress) * 0.86;
         context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
         context.fillStyle = "rgba(52, 38, 118, 0.28)";
         context.beginPath();
         context.arc(0, 0, radius * 0.82, 0, Math.PI * 2);
@@ -12741,67 +9444,6 @@ class DodgeballGame {
           const dist = radius * (0.28 + (index % 5) * 0.14);
           context.beginPath();
           context.arc(Math.cos(angle) * dist, Math.sin(angle) * dist, 2 + index % 3, 0, Math.PI * 2);
-          context.fill();
-        }
-        context.restore();
-        continue;
-      }
-      if (effect.type === "lunaticMirageImpact") {
-        const radius = 38 + progress * 166;
-        context.save();
-        context.globalAlpha = Math.max(0, 1 - progress);
-        context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
-        context.fillStyle = "rgba(107, 92, 255, 0.18)";
-        context.beginPath();
-        context.arc(0, 0, radius, 0, Math.PI * 2);
-        context.fill();
-        context.strokeStyle = "#ffffff";
-        context.lineWidth = 10 - progress * 5;
-        context.beginPath();
-        context.arc(0, 0, radius * 0.72, 0, Math.PI * 2);
-        context.stroke();
-        context.lineCap = "round";
-        for (let slash = -1; slash <= 1; slash += 1) {
-          context.save();
-          context.rotate(-0.78 + slash * 0.34);
-          context.strokeStyle = slash === 0 ? "#ffffff" : "#9ee7ff";
-          context.lineWidth = slash === 0 ? 12 - progress * 5 : 7 - progress * 3;
-          context.beginPath();
-          context.moveTo(-radius * (0.72 + progress * 0.18), slash * 18);
-          context.quadraticCurveTo(0, -radius * 0.16 + slash * 8, radius * (0.86 + progress * 0.22), slash * -18);
-          context.stroke();
-          context.restore();
-        }
-        context.strokeStyle = "#b98cff";
-        context.lineWidth = 5;
-        for (let ring = 0; ring < 3; ring += 1) {
-          context.save();
-          context.rotate(ring * Math.PI / 3 + progress * 2.4);
-          context.scale(1, 0.38);
-          context.beginPath();
-          context.arc(0, 0, radius * (0.42 + ring * 0.24), Math.PI * 0.1, Math.PI * 1.9);
-          context.stroke();
-          context.restore();
-        }
-        context.fillStyle = "#f8f1ff";
-        for (let index = 0; index < 18; index += 1) {
-          const angle = index * Math.PI * 2 / 18 + progress * 1.6;
-          const dist = radius * (0.28 + (index % 5) * 0.14);
-          const size = 3 + index % 3;
-          context.beginPath();
-          context.moveTo(Math.cos(angle) * dist, Math.sin(angle) * dist - size);
-          context.lineTo(Math.cos(angle) * dist + size, Math.sin(angle) * dist);
-          context.lineTo(Math.cos(angle) * dist, Math.sin(angle) * dist + size);
-          context.lineTo(Math.cos(angle) * dist - size, Math.sin(angle) * dist);
-          context.closePath();
-          context.fill();
-        }
-        context.globalAlpha = Math.max(0, 1 - progress) * 0.42;
-        context.fillStyle = "rgba(216, 182, 255, 0.36)";
-        for (let ghost = -1; ghost <= 1; ghost += 1) {
-          context.beginPath();
-          context.arc(ghost * radius * 0.42, -radius * 0.08 * ghost, 18 + progress * 12, 0, Math.PI * 2);
           context.fill();
         }
         context.restore();
@@ -13094,17 +9736,7 @@ class DodgeballGame {
         context.arc(0, 0, radius, 0, Math.PI * 2);
         context.fill();
         context.stroke();
-        context.strokeStyle = "#fff2a8";
-        context.lineWidth = 7;
-        for (let index = 0; index < 18; index += 1) {
-          const angle = Math.PI * 2 * index / 18;
-          const inner = radius * 0.42;
-          const outer = radius * (index % 2 === 0 ? 1.18 : 0.88);
-          context.beginPath();
-          context.moveTo(Math.cos(angle) * inner, Math.sin(angle) * inner);
-          context.lineTo(Math.cos(angle) * outer, Math.sin(angle) * outer);
-          context.stroke();
-        }
+        ShotArt.burst(context, radius, progress, ShotArt.styles.slap, 14);
         context.fillStyle = "#ffefb0";
         context.strokeStyle = "#9d2d1f";
         context.lineWidth = 8;
@@ -13120,7 +9752,6 @@ class DodgeballGame {
         const radius = 34 + progress * 128;
         context.save();
         context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
         context.globalAlpha = Math.max(0, 1 - progress);
         context.strokeStyle = "#7b19ff";
         context.lineWidth = 10 - progress * 5;
@@ -13143,72 +9774,12 @@ class DodgeballGame {
         context.restore();
         continue;
       }
-      if (effect.type === "maouImpact") {
-        const radius = 38 + progress * 150;
-        context.save();
-        context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
-        context.globalAlpha = Math.max(0, 1 - progress);
-        context.fillStyle = "rgba(24, 0, 20, 0.42)";
-        context.beginPath();
-        context.arc(0, 0, radius * 0.82, 0, Math.PI * 2);
-        context.fill();
-        context.strokeStyle = "#6c18ff";
-        context.lineWidth = 16 - progress * 9;
-        context.beginPath();
-        context.arc(0, 0, radius, 0, Math.PI * 2);
-        context.stroke();
-        context.strokeStyle = "#a40f2d";
-        context.lineWidth = 9 - progress * 5;
-        context.beginPath();
-        context.arc(0, 0, radius * 1.35, 0, Math.PI * 2);
-        context.stroke();
-        context.strokeStyle = "#050108";
-        context.lineWidth = 18 - progress * 8;
-        context.beginPath();
-        context.moveTo(-radius * 1.45, 0);
-        context.lineTo(radius * 1.45, 0);
-        context.moveTo(0, -radius * 0.95);
-        context.lineTo(0, radius * 0.95);
-        context.stroke();
-        context.strokeStyle = "#ff314b";
-        context.lineWidth = 5;
-        for (let index = 0; index < 18; index += 1) {
-          const angle = index * Math.PI * 2 / 18 + progress * 0.55;
-          const inner = radius * 0.48;
-          const outer = radius * (index % 2 === 0 ? 1.58 : 1.16);
-          context.beginPath();
-          context.moveTo(Math.cos(angle) * inner, Math.sin(angle) * inner);
-          context.lineTo(Math.cos(angle) * outer, Math.sin(angle) * outer);
-          context.stroke();
-        }
-        context.globalCompositeOperation = "source-over";
-        context.fillStyle = "rgba(42, 25, 32, 0.5)";
-        for (let index = 0; index < 10; index += 1) {
-          const angle = index * Math.PI * 2 / 10;
-          const distance = 36 + progress * (68 + index % 3 * 16);
-          context.beginPath();
-          context.ellipse(
-            Math.cos(angle) * distance,
-            48 + Math.sin(angle) * distance * 0.3,
-            14 + progress * 10,
-            7 + progress * 7,
-            angle,
-            0,
-            Math.PI * 2
-          );
-          context.fill();
-        }
-        context.restore();
-        continue;
-      }
       if (effect.type === "arcanaImpact") {
         const intensity = effect.intensity || 1;
         const radius = 42 + progress * (188 + intensity * 58);
         const columnHeight = 110 + progress * (250 + intensity * 80);
         context.save();
         context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
         context.globalAlpha = Math.max(0, 1 - progress);
         const column = context.createLinearGradient(0, 36, 0, -columnHeight);
         column.addColorStop(0, "rgba(159,220,255,0.04)");
@@ -13260,18 +9831,7 @@ class DodgeballGame {
         context.closePath();
         context.stroke();
         context.restore();
-        const colors = ["#ffffff", "#d8b6ff", "#9b2cff", "#8ffcff"];
-        for (let index = 0; index < 28; index += 1) {
-          const angle = index * Math.PI * 2 / 28 + progress * 1.3;
-          const inner = radius * 0.18;
-          const outer = radius * (0.78 + (index % 4) * 0.18);
-          context.strokeStyle = colors[index % colors.length];
-          context.lineWidth = index % 3 === 0 ? 6 : 3;
-          context.beginPath();
-          context.moveTo(Math.cos(angle) * inner, Math.sin(angle) * inner - progress * 24);
-          context.lineTo(Math.cos(angle) * outer, Math.sin(angle) * outer - progress * 68);
-          context.stroke();
-        }
+        ShotArt.burst(context, radius, progress, ShotArt.styles.arcanaSphere, 14);
         context.fillStyle = "#f5e7ff";
         for (let star = 0; star < 18; star += 1) {
           const angle = star * Math.PI * 2 / 18 + progress * 2.2;
@@ -13302,7 +9862,6 @@ class DodgeballGame {
         const columnHeight = 80 + progress * (300 + intensity * 90);
         context.save();
         context.translate(effect.x, effect.y);
-        context.globalCompositeOperation = "lighter";
         context.globalAlpha = Math.max(0, 1 - progress);
         const column = context.createLinearGradient(0, 28, 0, -columnHeight);
         column.addColorStop(0, "rgba(255, 36, 55, 0.1)");
@@ -13339,7 +9898,7 @@ class DodgeballGame {
         context.ellipse(0, 30, radius * 1.32, radius * 0.42, 0, 0, Math.PI * 2);
         context.stroke();
 
-        context.globalCompositeOperation = "source-over";
+        ShotArt.burst(context, radius * 0.82, progress, ShotArt.styles.hellfire, 11);
         context.strokeStyle = "rgba(22, 6, 18, 0.72)";
         context.lineWidth = 7;
         for (let crack = 0; crack < 9; crack += 1) {
@@ -13353,30 +9912,7 @@ class DodgeballGame {
         context.restore();
         continue;
       }
-      const radius = effect.type === "boostBurst"
-        ? 34 + progress * 126
-        : effect.type === "special"
-        ? 30 + progress * 86
-        : effect.type === "hit" ? 22 + progress * 58 : 24 + progress * 24;
-      context.save();
-      context.globalAlpha = 1 - progress;
-      context.strokeStyle = effect.color;
-      context.lineWidth = effect.type === "boostBurst" ? 12 : effect.type === "special" ? 9 : effect.type === "hit" || effect.type === "catchStrong" ? 7 : 4;
-      context.beginPath();
-      context.arc(effect.x, effect.y, radius, 0, Math.PI * 2);
-      context.stroke();
-      if (effect.type === "hit" || effect.type === "catchStrong" || effect.type === "special" || effect.type === "boostBurst") {
-        const count = effect.type === "boostBurst" ? 20 : effect.type === "catchStrong" ? 12 : effect.type === "special" ? 14 : 8;
-        for (let i = 0; i < count; i += 1) {
-          const angle = (Math.PI * 2 * i) / count;
-          context.beginPath();
-          const inner = effect.type === "catchStrong" ? radius * 0.55 : 0;
-          context.moveTo(effect.x + Math.cos(angle) * inner, effect.y + Math.sin(angle) * inner);
-          context.lineTo(effect.x + Math.cos(angle) * radius, effect.y + Math.sin(angle) * radius);
-          context.stroke();
-        }
-      }
-      context.restore();
+      ShotArt.contact(context, effect, progress);
     }
   }
 
@@ -13385,41 +9921,7 @@ class DodgeballGame {
     for (const shot of this.tripleBalls) {
       const drawY = shot.y - shot.z;
       context.save();
-      context.globalCompositeOperation = "lighter";
-      if (shot.trail.length > 1) {
-        context.lineCap = "round";
-        context.lineJoin = "round";
-        context.globalAlpha = 0.24;
-        context.strokeStyle = shot.color;
-        context.lineWidth = 24;
-        context.beginPath();
-        shot.trail.forEach((point, index) => {
-          const pointY = point.y - point.z;
-          if (index === 0) context.moveTo(point.x, pointY);
-          else context.lineTo(point.x, pointY);
-        });
-        context.stroke();
-        context.globalAlpha = 0.74;
-        context.strokeStyle = shot.color;
-        context.lineWidth = 11;
-        context.beginPath();
-        shot.trail.forEach((point, index) => {
-          const pointY = point.y - point.z;
-          if (index === 0) context.moveTo(point.x, pointY);
-          else context.lineTo(point.x, pointY);
-        });
-        context.stroke();
-        context.globalAlpha = 0.9;
-        context.strokeStyle = "#ffffff";
-        context.lineWidth = 4;
-        context.beginPath();
-        shot.trail.forEach((point, index) => {
-          const pointY = point.y - point.z;
-          if (index === 0) context.moveTo(point.x, pointY);
-          else context.lineTo(point.x, pointY);
-        });
-        context.stroke();
-      }
+      ShotArt.ribbon(context, shot.trail, 24, shot.lane < 0 ? "#1477b3" : "#d97900", shot.color, "#ffffff");
 
       const speed = Math.hypot(shot.vx, shot.vy) || 1;
       const tailX = -shot.vx / speed;
@@ -13446,24 +9948,7 @@ class DodgeballGame {
       context.beginPath();
       context.ellipse(shot.x + 3, shot.y + 10, shot.radius, shot.radius * 0.36, 0, 0, Math.PI * 2);
       context.fill();
-      context.translate(shot.x, drawY);
-      context.rotate(shot.spin);
-      const orb = context.createRadialGradient(-shot.radius * 0.3, -shot.radius * 0.3, 3, 0, 0, shot.radius);
-      orb.addColorStop(0, "#ffffff");
-      orb.addColorStop(0.42, shot.color);
-      orb.addColorStop(1, shot.lane < 0 ? "#208bbd" : "#d28717");
-      context.fillStyle = orb;
-      context.beginPath();
-      context.arc(0, 0, shot.radius, 0, Math.PI * 2);
-      context.fill();
-      context.strokeStyle = "#ffffff";
-      context.lineWidth = 4;
-      context.beginPath();
-      context.arc(0, 0, shot.radius * 0.9, -1.1, 1.1);
-      context.arc(0, 0, shot.radius * 0.9, Math.PI - 1.1, Math.PI + 1.1);
-      context.moveTo(-shot.radius, 0);
-      context.lineTo(shot.radius, 0);
-      context.stroke();
+      ShotArt.ball(context, shot.x, drawY, shot.radius, shot.spin, shot.lane < 0 ? "cyan" : "gold");
       context.restore();
     }
   }
@@ -13628,30 +10113,7 @@ class DodgeballGame {
     const y = actor.y - actor.jumpZ - 62;
     const radius = 34 + ratio * 34 + pulse * 7;
 
-    context.save();
-    context.globalAlpha = 0.58 + ratio * 0.3;
-    context.strokeStyle = ratio > 0.85 ? "#ff563d" : "#ffe46a";
-    context.lineWidth = 4 + ratio * 4;
-    context.beginPath();
-    context.arc(x, y, radius, -Math.PI * 0.35, Math.PI * 1.35);
-    context.stroke();
-
-    context.globalAlpha = 0.34 + ratio * 0.28;
-    context.fillStyle = ratio > 0.85 ? "#ff7a42" : "#fff0a0";
-    for (let i = 0; i < 10; i += 1) {
-      const angle = performance.now() / 260 + i * Math.PI * 0.2;
-      const sparkRadius = radius * (0.72 + (i % 3) * 0.12);
-      context.beginPath();
-      context.arc(
-        x + Math.cos(angle) * sparkRadius,
-        y + Math.sin(angle) * sparkRadius * 0.66,
-        3 + ratio * 4,
-        0,
-        Math.PI * 2
-      );
-      context.fill();
-    }
-    context.restore();
+    ShotArt.charge(context, x, y, radius, ratio);
   }
 
   drawSpecialAnticipationEffect() {
@@ -13675,7 +10137,6 @@ class DodgeballGame {
       const palmX = actor.x + actor.facing * (42 + progress * 16);
       const palmY = actor.y - actor.jumpZ - 70;
       context.save();
-      context.globalCompositeOperation = "lighter";
 
       context.globalAlpha = 0.28 + progress * 0.38;
       context.fillStyle = "rgba(255, 168, 74, 0.34)";
@@ -13753,7 +10214,6 @@ class DodgeballGame {
       const groundY = actor.y + 10;
       const time = performance.now();
       context.save();
-      context.globalCompositeOperation = "lighter";
       context.globalAlpha = 0.34 + progress * 0.44;
       context.fillStyle = "rgba(8, 1, 12, 0.72)";
       context.beginPath();
@@ -13831,7 +10291,6 @@ class DodgeballGame {
       const groundY = actor.y + 12;
       const time = performance.now();
       context.save();
-      context.globalCompositeOperation = "lighter";
       context.globalAlpha = 0.28 + progress * 0.48;
       context.fillStyle = "rgba(54, 12, 88, 0.42)";
       context.beginPath();
@@ -13936,7 +10395,6 @@ class DodgeballGame {
         .slice(0, 3);
       const allyPower = allies.length;
       context.save();
-      context.globalCompositeOperation = "lighter";
       context.globalAlpha = 0.28 + progress * 0.48;
       context.fillStyle = "rgba(255, 216, 61, 0.24)";
       context.beginPath();
@@ -14100,7 +10558,6 @@ class DodgeballGame {
       const groundY = actor.y + 14;
       const time = performance.now();
       context.save();
-      context.globalCompositeOperation = "lighter";
       context.globalAlpha = 0.22 + progress * 0.42;
       context.fillStyle = "rgba(96, 20, 12, 0.5)";
       context.beginPath();
@@ -14181,7 +10638,6 @@ class DodgeballGame {
       const staffX = actor.x + actor.facing * 26;
       const staffY = actor.y - actor.jumpZ - 96;
       context.save();
-      context.globalCompositeOperation = "lighter";
       const glow = context.createRadialGradient(staffX, staffY, 4, staffX, staffY, 78 + progress * 46);
       glow.addColorStop(0, "rgba(255,255,255,0.95)");
       glow.addColorStop(0.24, "rgba(255,210,84,0.88)");
@@ -14213,7 +10669,6 @@ class DodgeballGame {
       const groundY = actor.y + 12;
       const time = performance.now();
       context.save();
-      context.globalCompositeOperation = "lighter";
       context.globalAlpha = 0.24 + progress * 0.46;
       context.strokeStyle = "#fff4a8";
       context.lineWidth = 4 + progress * 3;
@@ -14255,7 +10710,6 @@ class DodgeballGame {
       const bowX = actor.x + actor.facing * 34;
       const bowY = actor.y - actor.jumpZ - 72;
       context.save();
-      context.globalCompositeOperation = "lighter";
       context.globalAlpha = 0.36 + progress * 0.48;
       context.strokeStyle = "#ffe36a";
       context.lineWidth = 6;
@@ -14294,7 +10748,6 @@ class DodgeballGame {
       const ballX = actor.x + actor.facing * 28;
       const ballY = centerY - 4 + Math.sin(time / 42) * 3;
       context.save();
-      context.globalCompositeOperation = "lighter";
       context.globalAlpha = 0.24 + progress * 0.36;
       context.fillStyle = "rgba(247,247,255,0.2)";
       context.beginPath();
@@ -14351,7 +10804,6 @@ class DodgeballGame {
       const ballX = actor.x + actor.facing * 20;
       const ballY = centerY + Math.sin(time / 130) * 4;
       context.save();
-      context.globalCompositeOperation = "lighter";
       context.globalAlpha = 0.38 + progress * 0.42;
       context.strokeStyle = "#b98cff";
       context.lineWidth = 4;
@@ -14504,52 +10956,7 @@ class DodgeballGame {
       return;
     }
 
-    context.save();
-    context.globalCompositeOperation = "lighter";
-    const glow = context.createRadialGradient(x, y + 10, 10, x, y + 10, burstRadius * 1.15);
-    glow.addColorStop(0, "rgba(255, 245, 220, 0.9)");
-    glow.addColorStop(0.22, "rgba(255, 94, 82, 0.72)");
-    glow.addColorStop(0.58, "rgba(255, 42, 42, 0.3)");
-    glow.addColorStop(1, "rgba(255, 30, 30, 0)");
-    context.globalAlpha = 0.76;
-    context.fillStyle = glow;
-    context.beginPath();
-    context.arc(x, y + 10, burstRadius * 1.15, 0, Math.PI * 2);
-    context.fill();
-
-    context.globalAlpha = 0.34 + pulse * 0.28;
-    context.fillStyle = "#ff6f6f";
-    context.shadowColor = "#ff3d3d";
-    context.shadowBlur = 28 + progress * 22;
-    context.beginPath();
-    context.ellipse(x, y + 14, 53 + pulse * 7, 86 + pulse * 8, 0, 0, Math.PI * 2);
-    context.fill();
-
-    context.shadowBlur = 0;
-    context.strokeStyle = "#ff8f83";
-    for (let index = 0; index < 3; index += 1) {
-      const ringRadius = burstRadius * (0.58 + index * 0.2);
-      context.globalAlpha = Math.max(0.18, 0.86 - index * 0.22);
-      context.lineWidth = 9 - index * 2;
-      context.beginPath();
-      context.ellipse(x, y + 8, ringRadius, ringRadius * 0.72, 0, 0, Math.PI * 2);
-      context.stroke();
-    }
-
-    context.strokeStyle = "#fff0d8";
-    context.lineCap = "round";
-    context.globalAlpha = 0.88;
-    context.lineWidth = 5;
-    for (let index = 0; index < 16; index += 1) {
-      const angle = performance.now() / 90 + index * Math.PI / 8;
-      const innerRadius = 52 + (index % 2) * 12;
-      const outerRadius = burstRadius * (0.9 + (index % 3) * 0.12);
-      context.beginPath();
-      context.moveTo(x + Math.cos(angle) * innerRadius, y + 8 + Math.sin(angle) * innerRadius * 0.72);
-      context.lineTo(x + Math.cos(angle) * outerRadius, y + 8 + Math.sin(angle) * outerRadius * 0.72);
-      context.stroke();
-    }
-    context.restore();
+    ShotArt.charge(context, x, y + 8, burstRadius, progress, pending.specialType);
   }
 
   updateTournamentBracketScreen() {
@@ -14664,117 +11071,8 @@ class DodgeballGame {
     context.fillText(text, x, y);
   }
 
-  drawTournamentBackdrop(context) {
-    const panelX = 38;
-    const panelY = 72;
-    const panelW = GAME_CONFIG.width - 76;
-    const panelH = 612;
-    const bg = context.createLinearGradient(panelX, panelY, panelX + panelW, panelY + panelH);
-    bg.addColorStop(0, "rgba(5, 26, 72, 0.96)");
-    bg.addColorStop(0.48, "rgba(11, 12, 28, 0.97)");
-    bg.addColorStop(1, "rgba(93, 18, 18, 0.95)");
-    context.fillStyle = bg;
-    this.roundRect(context, panelX, panelY, panelW, panelH, 14);
-    context.fill();
-
-    context.strokeStyle = "rgba(255, 255, 255, 0.62)";
-    context.lineWidth = 3;
-    context.stroke();
-    context.strokeStyle = "rgba(255, 207, 77, 0.42)";
-    context.lineWidth = 1.5;
-    this.roundRect(context, panelX + 8, panelY + 8, panelW - 16, panelH - 16, 10);
-    context.stroke();
-
-    const blocks = [
-      ["rgba(44, 95, 190, 0.24)", 100, 118, 220, 116],
-      ["rgba(65, 115, 210, 0.18)", 355, 410, 180, 150],
-      ["rgba(45, 92, 170, 0.16)", 568, 152, 210, 180],
-      ["rgba(180, 50, 38, 0.20)", 834, 160, 210, 170],
-      ["rgba(190, 55, 40, 0.24)", 1055, 408, 220, 132],
-      ["rgba(255, 148, 70, 0.11)", 1120, 104, 150, 96]
-    ];
-    for (const [color, x, y, w, h] of blocks) {
-      context.fillStyle = color;
-      this.roundRect(context, x, y, w, h, 8);
-      context.fill();
-    }
-
-    const centerGlow = context.createRadialGradient(GAME_CONFIG.width / 2, 390, 30, GAME_CONFIG.width / 2, 390, 260);
-    centerGlow.addColorStop(0, "rgba(255, 255, 255, 0.14)");
-    centerGlow.addColorStop(0.5, "rgba(255, 207, 77, 0.06)");
-    centerGlow.addColorStop(1, "rgba(255, 255, 255, 0)");
-    context.fillStyle = centerGlow;
-    context.fillRect(panelX, panelY, panelW, panelH);
-  }
-
   drawTournamentEntryBox(entry, slot, state) {
-    const context = this.context;
-    const { highlighted, advanced, champion, pending } = state;
-    const controlled = Boolean(entry?.controlled);
-    const fill = champion
-      ? "#f7d66d"
-      : advanced
-        ? "#5e210f"
-        : highlighted
-          ? "#3b174f"
-          : entry
-            ? "#26064f"
-            : "rgba(12, 15, 32, 0.92)";
-    const stroke = champion
-      ? "#fff2a7"
-      : advanced
-        ? "#ffcf4d"
-        : highlighted
-          ? "#ff6040"
-          : pending
-            ? "#ffcf4d"
-            : "rgba(255,255,255,0.9)";
-
-    context.save();
-    context.shadowColor = champion
-      ? "rgba(255, 218, 91, 0.72)"
-      : highlighted || advanced
-        ? "rgba(255, 76, 48, 0.5)"
-        : "rgba(80, 150, 255, 0.24)";
-    context.shadowBlur = champion || highlighted || advanced ? 12 : 4;
-    context.fillStyle = fill;
-    context.strokeStyle = stroke;
-    context.lineWidth = champion || advanced || highlighted ? 4 : 2.5;
-    this.roundRect(context, slot.x, slot.y, slot.w, slot.h, 4);
-    context.fill();
-    context.stroke();
-    context.shadowBlur = 0;
-
-    if (entry) {
-      context.textAlign = "center";
-      context.textBaseline = "middle";
-      const playerBadge = controlled ? `${entry.controlIndex === 2 ? 2 : 1}P` : "";
-      const badgeW = playerBadge ? 32 : 0;
-      const textX = playerBadge ? slot.x + badgeW + (slot.w - badgeW) / 2 : slot.x + slot.w / 2;
-      const textMaxWidth = slot.w - (playerBadge ? badgeW + 18 : 14);
-
-      if (playerBadge) {
-        const badgeX = slot.x + 5;
-        const badgeY = slot.y + slot.h / 2 - 11;
-        context.fillStyle = entry.controlIndex === 2 ? "#ff6040" : "#358cff";
-        context.strokeStyle = "rgba(255, 255, 255, 0.95)";
-        context.lineWidth = 2;
-        this.roundRect(context, badgeX, badgeY, badgeW, 22, 4);
-        context.fill();
-        context.stroke();
-        context.fillStyle = "#ffffff";
-        context.font = "bold 13px Meiryo, sans-serif";
-        context.fillText(playerBadge, badgeX + badgeW / 2, badgeY + 11);
-      }
-
-      const teamColor = champion ? "#51340a" : controlled ? "#8cc5ff" : "#d9c6ff";
-      const nameColor = champion ? "#231800" : "#ffffff";
-      context.fillStyle = teamColor;
-      this.drawFittedTextLine(entry.teamName || "", textX, slot.y + slot.h * 0.32, textMaxWidth, champion ? 13 : 11, 8);
-      context.fillStyle = nameColor;
-      this.drawFittedTextLine(entry.name || "", textX, slot.y + slot.h * 0.68, textMaxWidth, champion ? 20 : 17, 10);
-    }
-    context.restore();
+    GameUi.entry(this, entry, slot, state);
   }
 
   drawTournamentBracketPanel() {
@@ -14786,19 +11084,7 @@ class DodgeballGame {
     const currentKeys = new Set(Object.values(tournament.currentMatch || {}).map((entry) => this.getTournamentEntryKey(entry)));
 
     context.save();
-    this.drawTournamentBackdrop(context);
-
-    context.textAlign = "center";
-    context.textBaseline = "middle";
-    context.fillStyle = "#ffffff";
-    context.strokeStyle = "rgba(0, 0, 0, 0.75)";
-    context.lineWidth = 7;
-    context.shadowColor = "rgba(130, 178, 255, 0.85)";
-    context.shadowBlur = 14;
-    context.font = "bold 46px Meiryo, sans-serif";
-    context.strokeText("1 on 1 TOURNAMENT", GAME_CONFIG.width / 2, 46);
-    context.fillText("1 on 1 TOURNAMENT", GAME_CONFIG.width / 2, 46);
-    context.shadowBlur = 0;
+    GameUi.tournament(this);
 
     for (let round = 1; round <= 4; round += 1) {
       const parentCount = round === 4 ? 1 : Math.pow(2, 4 - round);
@@ -14833,23 +11119,6 @@ class DodgeballGame {
       }
     }
 
-    const crownX = GAME_CONFIG.width / 2;
-    const crownY = 92;
-    context.fillStyle = "#ffe36a";
-    context.strokeStyle = "#8d6420";
-    context.lineWidth = 3;
-    context.beginPath();
-    context.moveTo(crownX - 34, crownY + 4);
-    context.lineTo(crownX - 22, crownY - 22);
-    context.lineTo(crownX - 4, crownY - 4);
-    context.lineTo(crownX + 12, crownY - 25);
-    context.lineTo(crownX + 25, crownY - 3);
-    context.lineTo(crownX + 38, crownY - 20);
-    context.lineTo(crownX + 32, crownY + 5);
-    context.closePath();
-    context.fill();
-    context.stroke();
-
     for (let round = 0; round <= 4; round += 1) {
       const entries = rounds[round] || [];
       const slotCount = round === 0 ? 16 : Math.max(entries.length, round === 4 ? 1 : Math.pow(2, 4 - round));
@@ -14869,129 +11138,24 @@ class DodgeballGame {
       }
     }
 
-    const pending = tournament.pendingMatch;
-    context.fillStyle = "#ffffff";
-    context.strokeStyle = "rgba(0,0,0,0.7)";
-    context.lineWidth = 5;
-    context.font = "bold 22px Meiryo, sans-serif";
-    if (pending) {
-      const pendingLeft = `${pending[0].teamName || ""} ${pending[0].name || ""}`.trim();
-      const pendingRight = `${pending[1].teamName || ""} ${pending[1].name || ""}`.trim();
-      const nextText = `NEXT: ${this.getTournamentMatchLabel(tournament.round)} ${pendingLeft} VS ${pendingRight}`;
-      context.strokeText(nextText, GAME_CONFIG.width / 2, 704);
-      context.fillText(nextText, GAME_CONFIG.width / 2, 704);
-      context.font = "bold 18px Meiryo, sans-serif";
-      context.fillText("Button2 / Tap: START MATCH", GAME_CONFIG.width / 2, 732);
-    } else if (tournament.champion) {
-      const championName = `${tournament.champion.teamName || ""} ${tournament.champion.name || ""}`.trim();
-      const championText = `CHAMPION: ${championName}`;
-      context.strokeText(championText, GAME_CONFIG.width / 2, 714);
-      context.fillText(championText, GAME_CONFIG.width / 2, 714);
-    }
+    GameUi.bracketFooter(this, tournament);
     context.restore();
   }
 
   drawTournamentBracketScreen() {
-    this.drawMenuBackground();
     this.drawTournamentBracketPanel();
   }
+
   drawOverlay(title, subtitle) {
-    const context = this.context;
-    const centerX = GAME_CONFIG.width * 0.5;
-    context.save();
-    context.fillStyle = "rgba(20, 26, 36, 0.5)";
-    context.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
-    context.textAlign = "center";
-    context.fillStyle = "#fff7d7";
-    context.strokeStyle = "#27324a";
-    context.lineWidth = 8;
-    context.font = "bold 68px Meiryo, sans-serif";
-    context.strokeText(title, centerX, 318);
-    context.fillText(title, centerX, 318);
-    context.fillStyle = "#ffffff";
-    context.font = "bold 27px Meiryo, sans-serif";
-    context.fillText(subtitle, centerX, 388);
-    context.restore();
+    GameUi.overlay(this, title, subtitle, 302);
   }
 
   drawGameOverMenu() {
-    const context = this.context;
-    const centerX = GAME_CONFIG.width * 0.5;
-    const options = this.getGameOverMenuOptions();
-    context.save();
-    context.fillStyle = "rgba(20, 26, 36, 0.55)";
-    context.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
-    const tournamentGameOver = this.isOneOnOneTournamentMode();
-    if (tournamentGameOver) {
-      this.drawTournamentBracketPanel();
-      context.textAlign = "center";
-      context.fillStyle = "#fff7d7";
-      context.strokeStyle = "#27324a";
-      context.lineWidth = 6;
-      context.font = "bold 34px Meiryo, sans-serif";
-      context.strokeText(this.message || "GAME SET", centerX, 608);
-      context.fillText(this.message || "GAME SET", centerX, 608);
-    } else {
-      context.textAlign = "center";
-      context.fillStyle = "#fff7d7";
-      context.strokeStyle = "#27324a";
-      context.lineWidth = 8;
-      context.font = "bold 68px Meiryo, sans-serif";
-      context.strokeText(this.message || "GAME SET", centerX, 300);
-      context.fillText(this.message || "GAME SET", centerX, 300);
-      context.fillStyle = "#ffffff";
-      context.font = "bold 24px Meiryo, sans-serif";
-      context.fillText("左右で選択 / ボタン2で決定", centerX, 376);
-    }
-    const rects = this.getGameOverMenuHitRects();
-    for (const rect of rects) {
-      const selected = rect.index === this.gameOverMenuIndex;
-      context.fillStyle = selected ? "rgba(255,244,168,0.98)" : "rgba(255,255,255,0.88)";
-      context.strokeStyle = selected ? "#263241" : "rgba(38,50,65,0.55)";
-      context.lineWidth = selected ? 6 : 3;
-      this.roundRect(context, rect.x, rect.y, rect.w, rect.h, 8);
-      context.fill();
-      context.stroke();
-      context.fillStyle = "#263241";
-      context.font = "bold 27px Meiryo, sans-serif";
-      context.fillText(options[rect.index], rect.x + rect.w / 2, rect.y + 40);
-    }
-    context.restore();
+    GameUi.gameOver(this);
   }
 
   drawPauseMenu() {
-    const context = this.context;
-    const centerX = GAME_CONFIG.width * 0.5;
-    const items = ["再開", "タイトルへ戻る"];
-    context.save();
-    context.fillStyle = "rgba(20, 26, 36, 0.54)";
-    context.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
-    context.textAlign = "center";
-    context.fillStyle = "#fff7d7";
-    context.strokeStyle = "#27324a";
-    context.lineWidth = 8;
-    context.font = "bold 64px Meiryo, sans-serif";
-    context.strokeText("PAUSE", centerX, 250);
-    context.fillText("PAUSE", centerX, 250);
-
-    for (let i = 0; i < items.length; i += 1) {
-      const y = 330 + i * 72;
-      const selected = i === this.pauseMenuIndex;
-      context.fillStyle = selected ? "rgba(255,244,168,0.98)" : "rgba(255,255,255,0.86)";
-      context.strokeStyle = selected ? "#263241" : "rgba(38,50,65,0.5)";
-      context.lineWidth = selected ? 6 : 3;
-      this.roundRect(context, centerX - 180, y - 34, 360, 54, 8);
-      context.fill();
-      context.stroke();
-      context.fillStyle = "#263241";
-      context.font = "bold 26px Meiryo, sans-serif";
-      context.fillText(items[i], centerX, y + 2);
-    }
-
-    context.fillStyle = "#ffffff";
-    context.font = "18px Meiryo, sans-serif";
-    context.fillText("上下で選択 / ボタン2で決定 / ボタン9で再開", centerX, 505);
-    context.restore();
+    GameUi.pause(this);
   }
 
   drawDebugAreas() {

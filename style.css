@@ -8,14 +8,14 @@ body {
   height: 100%;
   margin: 0;
   overflow: hidden;
-  background: #65b7f0;
+  background: #091125;
   font-family: "Segoe UI", "Meiryo", sans-serif;
 }
 
 body {
   display: grid;
   place-items: center;
-  background: #bfc36d;
+  background: #091125;
   touch-action: none;
   -webkit-user-select: none;
   user-select: none;
@@ -27,7 +27,9 @@ body {
   height: 100vh;
   display: grid;
   place-items: center;
-  background: #bfc36d;
+  background:
+    repeating-linear-gradient(125deg, #ffffff04 0 2px, transparent 2px 14px),
+    linear-gradient(115deg, #102b55 0%, #0b1328 30%, #0b1328 70%, #3b1527 100%);
   overflow: hidden;
 }
 
@@ -35,8 +37,8 @@ body {
   display: block;
   width: min(100vw, calc(100vh * 2));
   height: min(100vh, calc(100vw / 2));
-  background: #bfc36d;
-  box-shadow: 0 18px 42px rgba(61, 58, 43, 0.28);
+  background: #0b142b;
+  box-shadow: 0 0 0 1px #ffe59a52, 0 14px 50px #03091691;
 }
 
 .touch-controls {
@@ -81,9 +83,13 @@ body {
     position: absolute;
     inset: 0;
     border-radius: 50%;
-    background: rgba(20, 28, 34, 0.34);
-    border: 4px solid rgba(255, 255, 255, 0.48);
-    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.26), inset 0 0 18px rgba(255, 255, 255, 0.16);
+    background:
+      radial-gradient(closest-side, transparent 72%, #a5ebff7a 73% 74%, transparent 76%),
+      repeating-conic-gradient(from -8deg, #b9f5ff88 0 16deg, transparent 16deg 90deg),
+      #07172b42;
+    background-blend-mode: normal, soft-light, normal;
+    border: 4px solid #def8ffc2;
+    box-shadow: 0 0 0 2px #0b193d91, inset 0 0 20px #00214f99;
   }
 
   .touch-stick__knob {
@@ -94,9 +100,9 @@ body {
     height: 68px;
     border-radius: 50%;
     transform: translate(-50%, -50%);
-    background: rgba(255, 245, 142, 0.78);
-    border: 4px solid rgba(42, 48, 42, 0.58);
-    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.24);
+    background: linear-gradient(160deg, #fffdbcef 5%, #ffd539d9 48%, #f09116e6);
+    border: 4px solid #fff8b9;
+    box-shadow: 0 0 0 2px #10182bc9, 0 5px 0 #12274c99, inset 0 -5px 1px #a1441770;
   }
 
   .touch-buttons {
@@ -112,14 +118,16 @@ body {
     position: absolute;
     width: 94px;
     height: 94px;
-    border: 4px solid rgba(255, 255, 255, 0.64);
+    border: 4px solid var(--rim);
     border-radius: 50%;
-    background: rgba(34, 42, 38, 0.54);
+    padding: 0;
+    background: linear-gradient(160deg, #ffffff52, transparent 43%, #080e373b 44%), var(--face);
     color: #ffffff;
     font: 800 18px/1.12 "Meiryo", "Segoe UI", sans-serif;
     text-align: center;
-    text-shadow: 0 2px 3px rgba(0, 0, 0, 0.42);
-    box-shadow: 0 10px 22px rgba(0, 0, 0, 0.24), inset 0 0 16px rgba(255, 255, 255, 0.1);
+    white-space: nowrap;
+    text-shadow: 0 2px 2px #071128, 0 0 4px #071128;
+    box-shadow: 0 0 0 2px #0b152ab3, 0 5px 0 #091223bd, inset 0 -6px 0 #06092855, inset 0 3px 0 #ffffff5e;
     -webkit-tap-highlight-color: transparent;
     touch-action: none;
   }
@@ -136,19 +144,25 @@ body {
     bottom: 0;
     width: 112px;
     height: 112px;
-    background: rgba(227, 72, 50, 0.68);
+    --rim: #ffd4a6;
+    --face: #ed442ccb;
+    padding-right: 16px;
   }
 
   .touch-button--pass {
     right: 120px;
     bottom: 8px;
-    background: rgba(72, 130, 236, 0.68);
+    --rim: #a1f2ff;
+    --face: #0e72e5bd;
   }
 
   .touch-button--jump {
     right: 8px;
     bottom: 122px;
-    background: rgba(62, 168, 106, 0.68);
+    --rim: #9bffdf;
+    --face: #05956dbd;
+    padding-right: 9px;
+    font-size: 16px;
   }
 
   .touch-button--special {
@@ -156,14 +170,17 @@ body {
     bottom: 226px;
     width: 84px;
     height: 84px;
-    background: rgba(156, 65, 218, 0.72);
+    --rim: #ffed88;
+    --face: #a8347cd4;
+    padding-right: 6px;
     font-size: 16px;
   }
 
   .touch-button.is-active,
   .touch-stick.is-active .touch-stick__base {
     filter: brightness(1.22);
-    border-color: rgba(255, 246, 126, 0.92);
+    border-color: #fff27a;
+    box-shadow: 0 0 0 3px #fac128, inset 0 4px 12px #09132788;
   }
 
   .touch-orientation-message {
@@ -191,8 +208,11 @@ body {
     display: block;
     transform: translate(-50%, -50%);
     padding: 18px 24px;
-    border-radius: 12px;
-    background: rgba(24, 28, 24, 0.82);
+    width: min(90vw, 340px);
+    border: 2px solid #ffe681;
+    border-radius: 8px;
+    background: #101f3bec;
+    box-shadow: 0 5px 0 #02091d;
     color: #ffffff;
     font: 800 18px "Meiryo", "Segoe UI", sans-serif;
     text-align: center;

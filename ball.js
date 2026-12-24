@@ -2017,349 +2017,100 @@ class Ball {
     context.ellipse(this.x + 3, this.y + 10, this.radius * 1.05, this.radius * 0.38, 0, 0, Math.PI * 2);
     context.fill();
 
-    if (shotEffect > 0) {
+    if (this.isFlying && !miniDevilPass && !this.shiningPass &&
+        (this.kind === "shoot" || this.kind === "pass") &&
+        !this.isBoomerangStyleShot() && this.specialShotType !== "devilShield" &&
+        this.specialShotType !== "arcanaSphere" && this.specialShotType !== "ufoSpin") {
+      const strength = this.specialShotType || this.counterShot ? 1 : Math.min(1, shotEffect / 0.55);
+      ShotArt.flight(context, this, drawY, strength);
+    }
+
+    if (shotEffect > 0 && this.specialShotType === "bloodDrain") {
       const velocity = Math.hypot(this.vx, this.vy) || 1;
       const tailX = -this.vx / velocity;
       const tailY = -this.vy / velocity;
       const intensity = Math.min(1, shotEffect / 0.55);
-      const specialColor = this.getSpecialColor();
       context.save();
-      context.globalAlpha = 0.28 + intensity * 0.32;
-      context.strokeStyle = this.counterShot ? "#8ffcff" : this.specialShot ? specialColor : intensity > 0.65 ? "#fff46a" : "#ffb44a";
-      context.lineWidth = 8 + intensity * 8;
-      context.lineCap = "round";
-      context.beginPath();
-      context.moveTo(this.x + tailX * 20, drawY + tailY * 20);
-      context.lineTo(this.x + tailX * (82 + intensity * 62), drawY + tailY * (82 + intensity * 62));
-      context.stroke();
-      if (this.specialShotType === "boost") {
-        const gear = this.boostElapsed >= 1.18 ? 4 : this.boostElapsed >= 0.9 ? 3 : this.boostElapsed >= 0.55 ? 2 : this.boostElapsed >= 0.25 ? 1 : 0;
-        const flameLength = 90 + gear * 42 + Math.sin(performance.now() / 24) * 18;
-        context.globalCompositeOperation = "lighter";
+      const time = performance.now();
+      for (let bat = 0; bat < 10; bat += 1) {
+        const phase = time / 150 + bat * 0.83;
+        const back = 22 + bat * 22;
+        const side = Math.sin(phase * 1.7) * (26 + (bat % 3) * 10);
+        const bx = this.x + tailX * back + tailY * side;
+        const by = drawY + tailY * back - tailX * side;
+        const size = 0.76 + (bat % 3) * 0.14 + intensity * 0.1;
+        const flap = Math.sin(time / 48 + bat) * 7;
+        context.save();
+        context.translate(bx, by);
+        context.rotate(Math.atan2(this.vy, this.vx) + Math.sin(phase) * 0.22);
+        context.scale(size, size);
+        context.globalAlpha = 0.72 + (bat % 2) * 0.14;
+        context.fillStyle = bat % 2 === 0 ? "#140014" : "#2a001f";
+        context.strokeStyle = "#ff5a75";
+        context.lineWidth = 1.4;
+        context.beginPath();
+        context.moveTo(0, 0);
+        context.quadraticCurveTo(-11, -8 - flap, -25, 2);
+        context.quadraticCurveTo(-13, 7, 0, 3);
+        context.quadraticCurveTo(13, 7, 25, 2);
+        context.quadraticCurveTo(11, -8 + flap, 0, 0);
+        context.closePath();
+        context.fill();
+        context.stroke();
+        context.restore();
+      }
+
+      for (let bat = 0; bat < 5; bat += 1) {
+        const phase = time / 92 + bat * 1.07;
+        const ahead = 18 + bat * 13 + Math.sin(phase) * 6;
+        const side = Math.sin(phase * 1.5) * (20 + bat * 5);
+        const bx = this.x - tailX * ahead + tailY * side;
+        const by = drawY - tailY * ahead - tailX * side;
+        const size = 0.62 + bat * 0.08 + intensity * 0.12;
+        const flap = Math.sin(time / 42 + bat) * 8;
+        context.save();
+        context.translate(bx, by);
+        context.rotate(Math.atan2(this.vy, this.vx) + Math.sin(phase) * 0.42);
+        context.scale(size, size);
         context.globalAlpha = 0.82;
-        context.fillStyle = gear >= 3 ? "#fff7a0" : "#ff9b35";
+        context.fillStyle = "#09000b";
+        context.strokeStyle = "#ff315d";
+        context.lineWidth = 1.5;
         context.beginPath();
-        context.moveTo(this.x + tailX * 18 + tailY * 18, drawY + tailY * 18 - tailX * 18);
-        context.lineTo(this.x + tailX * flameLength, drawY + tailY * flameLength);
-        context.lineTo(this.x + tailX * 18 - tailY * 18, drawY + tailY * 18 + tailX * 18);
-        context.closePath();
-        context.fill();
-
-        context.globalAlpha = 0.58;
-        context.fillStyle = "#ff4d16";
-        for (let i = 0; i < 7; i += 1) {
-          const distance = 38 + i * (18 + gear * 4);
-          const spread = Math.sin(this.spin * 0.3 + i * 2.1) * (12 + i * 2);
-          context.beginPath();
-          context.arc(
-            this.x + tailX * distance + tailY * spread,
-            drawY + tailY * distance - tailX * spread,
-            8 + gear * 2 + i * 1.4,
-            0,
-            Math.PI * 2
-          );
-          context.fill();
-        }
-
-        context.globalAlpha = 0.72;
-        context.strokeStyle = "#fff06a";
-        context.lineWidth = 4 + intensity * 5;
-        context.beginPath();
-        context.moveTo(this.x + tailX * 22, drawY + tailY * 22);
-        context.lineTo(this.x + tailX * (118 + intensity * 78), drawY + tailY * (118 + intensity * 78));
-        context.stroke();
-      }
-      if (this.specialShotType === "lightning") {
-        context.globalAlpha = 0.92;
-        context.fillStyle = "#f5e51c";
-        context.strokeStyle = "#fff9a8";
-        context.lineWidth = 5;
-        context.beginPath();
-        context.moveTo(this.x + tailX * 10, drawY + tailY * 10);
-        context.lineTo(this.x + tailX * 92 + tailY * 40, drawY + tailY * 92 - tailX * 40);
-        context.lineTo(this.x + tailX * 70 + tailY * 8, drawY + tailY * 70 - tailX * 8);
-        context.lineTo(this.x + tailX * 180 + tailY * 58, drawY + tailY * 180 - tailX * 58);
-        context.lineTo(this.x + tailX * 120 - tailY * 6, drawY + tailY * 120 + tailX * 6);
-        context.lineTo(this.x + tailX * 250 - tailY * 44, drawY + tailY * 250 + tailX * 44);
-        context.lineTo(this.x + tailX * 132 - tailY * 8, drawY + tailY * 132 + tailX * 8);
-        context.lineTo(this.x + tailX * 154 - tailY * 40, drawY + tailY * 154 + tailX * 40);
+        context.moveTo(0, 0);
+        context.quadraticCurveTo(-10, -9 - flap, -24, 1);
+        context.quadraticCurveTo(-13, 8, 0, 4);
+        context.quadraticCurveTo(13, 8, 24, 1);
+        context.quadraticCurveTo(10, -9 + flap, 0, 0);
         context.closePath();
         context.fill();
         context.stroke();
+        context.restore();
       }
-      if (this.specialShotType === "soul") {
-        context.globalAlpha = 0.8;
-        context.strokeStyle = "#ffe3f3";
-        context.lineWidth = 5 + intensity * 5;
-        for (let i = 0; i < 3; i += 1) {
-          const offset = (i - 1) * 18;
-          context.beginPath();
-          context.moveTo(this.x + tailX * 12 + tailY * offset, drawY + tailY * 12 - tailX * offset);
-          context.bezierCurveTo(
-            this.x + tailX * 55 + tailY * (offset + 18),
-            drawY + tailY * 55 - tailX * (offset + 18),
-            this.x + tailX * 95 + tailY * (offset - 18),
-            drawY + tailY * 95 - tailX * (offset - 18),
-            this.x + tailX * 142 + tailY * offset,
-            drawY + tailY * 142 - tailX * offset
-          );
-          context.stroke();
-        }
-      }
-      if (this.specialShotType === "hellfire") {
-        const time = performance.now();
-        const flameLength = (170 + intensity * 128 + Math.sin(time / 31) * 20) * 1.55;
-        context.globalCompositeOperation = "lighter";
-        context.globalAlpha = 0.42;
-        context.strokeStyle = "#6b17ff";
-        context.lineWidth = 46 + intensity * 24;
-        context.lineCap = "round";
-        context.beginPath();
-        context.moveTo(this.x, drawY);
-        context.lineTo(this.x + tailX * flameLength, drawY + tailY * flameLength);
-        context.stroke();
-        context.globalAlpha = 0.34;
-        context.strokeStyle = "#ff253a";
-        context.lineWidth = 24 + intensity * 14;
-        context.beginPath();
-        context.moveTo(this.x + tailX * 6, drawY + tailY * 6);
-        context.lineTo(this.x + tailX * flameLength * 0.82, drawY + tailY * flameLength * 0.82);
-        context.stroke();
-        context.globalAlpha = 0.26;
-        context.strokeStyle = "#050108";
-        context.lineWidth = 76 + intensity * 28;
-        context.beginPath();
-        context.moveTo(this.x, drawY);
-        context.lineTo(this.x + tailX * flameLength * 0.72, drawY + tailY * flameLength * 0.72);
-        context.stroke();
-        context.globalAlpha = 0.86;
-        context.fillStyle = "rgba(18, 2, 22, 0.92)";
-        context.beginPath();
-        context.moveTo(this.x + tailX * 18 + tailY * 50, drawY + tailY * 18 - tailX * 50);
-        context.quadraticCurveTo(
-          this.x + tailX * flameLength * 0.46 + tailY * 74,
-          drawY + tailY * flameLength * 0.46 - tailX * 74,
-          this.x + tailX * flameLength,
-          drawY + tailY * flameLength
-        );
-        context.quadraticCurveTo(
-          this.x + tailX * flameLength * 0.42 - tailY * 70,
-          drawY + tailY * flameLength * 0.42 + tailX * 70,
-          this.x + tailX * 18 - tailY * 50,
-          drawY + tailY * 18 + tailX * 50
-        );
-        context.closePath();
-        context.fill();
-        for (let i = 0; i < 8; i += 1) {
-          const wave = Math.sin(this.spin * 0.9 + i * 1.17) * (24 + i * 2);
-          context.globalAlpha = i % 2 === 0 ? 0.62 : 0.5;
-          context.strokeStyle = i % 2 === 0 ? "#b832ff" : "#ff334a";
-          context.lineWidth = 7 + intensity * 5 - i * 0.35;
-          context.beginPath();
-          context.moveTo(this.x + tailX * 18, drawY + tailY * 18);
-          context.bezierCurveTo(
-            this.x + tailX * (54 + i * 18) + tailY * wave,
-            drawY + tailY * (54 + i * 18) - tailX * wave,
-            this.x + tailX * (104 + i * 24) - tailY * wave * 0.55,
-            drawY + tailY * (104 + i * 24) + tailX * wave * 0.55,
-            this.x + tailX * (164 + i * 22),
-            drawY + tailY * (164 + i * 22)
-          );
-          context.stroke();
-        }
-        context.globalCompositeOperation = "source-over";
-        context.globalAlpha = 0.32;
-        context.fillStyle = "#1b1520";
-        for (let i = 0; i < 10; i += 1) {
-          const distance = 44 + i * 25;
-          const side = Math.sin(time / 70 + i * 1.9) * (18 + i * 2);
-          context.beginPath();
-          context.ellipse(
-            this.x + tailX * distance + tailY * side,
-            drawY + tailY * distance - tailX * side,
-            12 + i * 1.5,
-            8 + i,
-            this.spin * 0.2,
-            0,
-            Math.PI * 2
-          );
-          context.fill();
-        }
-        context.globalCompositeOperation = "lighter";
-        context.globalAlpha = 0.9;
-        context.fillStyle = "#ff314b";
-        for (let i = 0; i < 14; i += 1) {
-          const distance = 30 + i * 17;
-          const side = Math.sin(time / 44 + i * 2.3) * 34;
-          context.beginPath();
-          context.arc(
-            this.x + tailX * distance + tailY * side,
-            drawY + tailY * distance - tailX * side,
-            3 + i % 4,
-            0,
-            Math.PI * 2
-          );
-          context.fill();
-        }
-        context.globalAlpha = 0.78;
-        context.lineCap = "round";
-        for (let ring = 0; ring < 5; ring += 1) {
-          const phase = this.spin * 0.85 + time / 92 + ring * Math.PI * 0.42;
-          const ringRadius = this.radius * (0.82 + ring * 0.09);
-          const length = this.radius * (1.85 + ring * 0.22);
-          const color = ring % 2 === 0 ? "#b832ff" : "#ff314b";
-          context.strokeStyle = color;
-          context.lineWidth = 7 - ring * 0.6;
-          context.beginPath();
-          for (let step = 0; step <= 24; step += 1) {
-            const t = step / 24;
-            const forward = (t - 0.5) * length;
-            const twist = phase + t * Math.PI * 2.15;
-            const sideOffset = Math.sin(twist) * ringRadius;
-            const px = this.x - tailX * forward + tailY * sideOffset;
-            const py = drawY - tailY * forward - tailX * sideOffset * 0.62;
-            if (step === 0) context.moveTo(px, py);
-            else context.lineTo(px, py);
-          }
-          context.stroke();
-        }
-        context.globalCompositeOperation = "source-over";
-      }
-      if (this.specialShotType === "bloodDrain") {
-        const time = performance.now();
-        context.globalCompositeOperation = "lighter";
-        context.globalAlpha = 0.42;
-        context.strokeStyle = "#300006";
-        context.lineWidth = 38 + intensity * 14;
-        context.lineCap = "round";
-        context.beginPath();
-        context.moveTo(this.x, drawY);
-        context.lineTo(this.x + tailX * 180, drawY + tailY * 180);
-        context.stroke();
 
-        context.globalAlpha = 0.72;
-        context.strokeStyle = "#8d061e";
-        context.lineWidth = 15 + intensity * 10;
-        for (let i = 0; i < 6; i += 1) {
-          const offset = (i - 2.5) * 14;
-          const wave = Math.sin(time / 70 + i * 1.8 + this.spin * 0.4) * 26;
-          context.beginPath();
-          context.moveTo(this.x + tailX * 12 + tailY * offset, drawY + tailY * 12 - tailX * offset);
-          context.bezierCurveTo(
-            this.x + tailX * 60 + tailY * (offset + 24 + wave),
-            drawY + tailY * 60 - tailX * (offset + 24 + wave),
-            this.x + tailX * 112 + tailY * (offset - 24 - wave * 0.7),
-            drawY + tailY * 112 - tailX * (offset - 24 - wave * 0.7),
-            this.x + tailX * 188 + tailY * offset,
-            drawY + tailY * 188 - tailX * offset
-          );
-          context.stroke();
-        }
-
-        context.globalCompositeOperation = "source-over";
-        for (let bat = 0; bat < 10; bat += 1) {
-          const phase = time / 150 + bat * 0.83;
-          const back = 22 + bat * 22;
-          const side = Math.sin(phase * 1.7) * (26 + (bat % 3) * 10);
-          const bx = this.x + tailX * back + tailY * side;
-          const by = drawY + tailY * back - tailX * side;
-          const size = 0.76 + (bat % 3) * 0.14 + intensity * 0.1;
-          const flap = Math.sin(time / 48 + bat) * 7;
-          context.save();
-          context.translate(bx, by);
-          context.rotate(Math.atan2(this.vy, this.vx) + Math.sin(phase) * 0.22);
-          context.scale(size, size);
-          context.globalAlpha = 0.72 + (bat % 2) * 0.14;
-          context.fillStyle = bat % 2 === 0 ? "#140014" : "#2a001f";
-          context.strokeStyle = "#ff5a75";
-          context.lineWidth = 1.4;
-          context.beginPath();
-          context.moveTo(0, 0);
-          context.quadraticCurveTo(-11, -8 - flap, -25, 2);
-          context.quadraticCurveTo(-13, 7, 0, 3);
-          context.quadraticCurveTo(13, 7, 25, 2);
-          context.quadraticCurveTo(11, -8 + flap, 0, 0);
-          context.closePath();
-          context.fill();
-          context.stroke();
-          context.restore();
-        }
-
-        for (let bat = 0; bat < 5; bat += 1) {
-          const phase = time / 92 + bat * 1.07;
-          const ahead = 18 + bat * 13 + Math.sin(phase) * 6;
-          const side = Math.sin(phase * 1.5) * (20 + bat * 5);
-          const bx = this.x - tailX * ahead + tailY * side;
-          const by = drawY - tailY * ahead - tailX * side;
-          const size = 0.62 + bat * 0.08 + intensity * 0.12;
-          const flap = Math.sin(time / 42 + bat) * 8;
-          context.save();
-          context.translate(bx, by);
-          context.rotate(Math.atan2(this.vy, this.vx) + Math.sin(phase) * 0.42);
-          context.scale(size, size);
-          context.globalAlpha = 0.82;
-          context.fillStyle = "#09000b";
-          context.strokeStyle = "#ff315d";
-          context.lineWidth = 1.5;
-          context.beginPath();
-          context.moveTo(0, 0);
-          context.quadraticCurveTo(-10, -9 - flap, -24, 1);
-          context.quadraticCurveTo(-13, 8, 0, 4);
-          context.quadraticCurveTo(13, 8, 24, 1);
-          context.quadraticCurveTo(10, -9 + flap, 0, 0);
-          context.closePath();
-          context.fill();
-          context.stroke();
-          context.restore();
-        }
-
-        context.globalAlpha = 0.34;
-        context.strokeStyle = "#24000a";
-        context.lineWidth = 34;
-        context.beginPath();
-        context.moveTo(this.x, drawY);
-        context.lineTo(this.x + tailX * 174, drawY + tailY * 174);
-        context.stroke();
-
-        context.globalAlpha = 0.78;
-        context.fillStyle = "#ff5a75";
-        for (let i = 0; i < 16; i += 1) {
-          const distance = 24 + i * 12;
-          const side = Math.sin(time / 54 + i * 2.2) * (20 + i * 1.4);
-          context.beginPath();
-          context.arc(
-            this.x + tailX * distance + tailY * side,
-            drawY + tailY * distance - tailX * side,
-            3 + i % 4,
-            0,
-            Math.PI * 2
-          );
-          context.fill();
-        }
-        context.globalCompositeOperation = "source-over";
-      }
-      if (this.specialShotType === "tsutenkaku" && this.tsutenkakuPhase === "dive") {
-        context.globalAlpha = 0.92;
-        context.shadowColor = "#ffd83d";
-        context.shadowBlur = 18 + intensity * 18;
-        context.strokeStyle = "#fff06a";
-        context.lineWidth = 8 + intensity * 7;
-        context.beginPath();
-        context.moveTo(this.x, drawY - 28);
-        context.lineTo(this.x, drawY - 210 - intensity * 110);
-        context.stroke();
-        context.shadowBlur = 0;
-        context.fillStyle = "rgba(255,216,61,0.58)";
-        context.beginPath();
-        context.arc(this.x, drawY, 25 + intensity * 21, 0, Math.PI * 2);
-        context.fill();
-      }
-      context.strokeStyle = "rgba(255,255,255,0.72)";
-      context.lineWidth = 3 + intensity * 3;
+      context.globalAlpha = 0.34;
+      context.strokeStyle = "#24000a";
+      context.lineWidth = 34;
       context.beginPath();
-      context.moveTo(this.x + tailX * 12, drawY + tailY * 12);
-      context.lineTo(this.x + tailX * (54 + intensity * 42), drawY + tailY * (54 + intensity * 42));
+      context.moveTo(this.x, drawY);
+      context.lineTo(this.x + tailX * 174, drawY + tailY * 174);
       context.stroke();
+
+      context.globalAlpha = 0.78;
+      context.fillStyle = "#ff5a75";
+      for (let i = 0; i < 16; i += 1) {
+        const distance = 24 + i * 12;
+        const side = Math.sin(time / 54 + i * 2.2) * (20 + i * 1.4);
+        context.beginPath();
+        context.arc(
+          this.x + tailX * distance + tailY * side,
+          drawY + tailY * distance - tailX * side,
+          3 + i % 4,
+          0,
+          Math.PI * 2
+        );
+        context.fill();
+      }
       context.restore();
     }
 
@@ -2372,29 +2123,6 @@ class Ball {
       const counterPower = Math.max(1, Math.min(2.5, this.counterIntensity || 1));
       const pulse = 0.86 + Math.sin(this.spin * 1.8) * 0.12;
       context.save();
-      context.globalCompositeOperation = "lighter";
-      context.lineCap = "round";
-      context.globalAlpha = 0.48;
-      context.strokeStyle = this.galeCounter ? "#0a8f7f" : "#1655d8";
-      context.lineWidth = 28 + counterPower * 4;
-      context.beginPath();
-      context.moveTo(this.x + tailX * 18, drawY + tailY * 18);
-      context.lineTo(this.x + tailX * (166 + counterPower * 18), drawY + tailY * (166 + counterPower * 18));
-      context.stroke();
-      context.globalAlpha = 0.76;
-      context.strokeStyle = this.galeCounter ? "#7dffd8" : "#67dfff";
-      context.lineWidth = 17 + counterPower * 2;
-      context.beginPath();
-      context.moveTo(this.x + tailX * 14, drawY + tailY * 14);
-      context.lineTo(this.x + tailX * (146 + counterPower * 14), drawY + tailY * (146 + counterPower * 14));
-      context.stroke();
-      context.globalAlpha = 0.96;
-      context.strokeStyle = "#ffffff";
-      context.lineWidth = 7;
-      context.beginPath();
-      context.moveTo(this.x + tailX * 8, drawY + tailY * 8);
-      context.lineTo(this.x + tailX * (118 + counterPower * 10), drawY + tailY * (118 + counterPower * 10));
-      context.stroke();
       context.globalAlpha = 0.88;
       context.strokeStyle = this.galeCounter ? "#dffcff" : "#ffd83d";
       context.lineWidth = 5;
@@ -2480,70 +2208,20 @@ class Ball {
     }
 
     context.translate(this.x, drawY);
-    if (shotEffect > 0) {
-      const intensity = Math.min(1, shotEffect / 0.55);
-      const specialColor = this.getSpecialColor();
+    if (shotEffect > 0 && this.specialShotType === "soul") {
       context.save();
-      context.globalAlpha = 0.25 + intensity * 0.28;
-      context.strokeStyle = this.counterShot ? "#bdf8ff" : this.specialShot ? specialColor : intensity > 0.65 ? "#fff46a" : "#ff8f3a";
-      context.lineWidth = 4 + intensity * 5;
-      context.beginPath();
-      context.arc(0, 0, this.radius + 5 + intensity * 8, 0, Math.PI * 2);
-      context.stroke();
-      if (this.specialShotType === "lightning") {
-        context.globalAlpha = 0.72;
-        context.fillStyle = "#f5e51c";
-        context.strokeStyle = "#fff9a8";
-        context.lineWidth = 4;
+      context.globalAlpha = 0.78;
+      context.strokeStyle = "#ffe3f3";
+      context.lineWidth = 4;
+      for (let i = 0; i < 3; i += 1) {
         context.beginPath();
-        context.moveTo(-this.radius * 0.45, -this.radius * 1.55);
-        context.lineTo(this.radius * 0.52, -this.radius * 0.18);
-        context.lineTo(this.radius * 0.08, -this.radius * 0.1);
-        context.lineTo(this.radius * 0.9, this.radius * 1.35);
-        context.lineTo(-this.radius * 0.12, this.radius * 0.2);
-        context.lineTo(this.radius * 0.26, this.radius * 0.1);
-        context.closePath();
-        context.fill();
+        context.arc(0, 0, this.radius + 14 + i * 12, this.spin + i, this.spin + i + Math.PI * 1.25);
         context.stroke();
-      }
-      if (this.specialShotType === "soul") {
-        context.globalAlpha = 0.78;
-        context.strokeStyle = "#ffe3f3";
-        context.lineWidth = 4;
-        for (let i = 0; i < 3; i += 1) {
-          context.beginPath();
-          context.arc(0, 0, this.radius + 14 + i * 12, this.spin + i, this.spin + i + Math.PI * 1.25);
-          context.stroke();
-        }
-        context.fillStyle = "rgba(255,190,225,0.3)";
-        context.beginPath();
-        context.arc(0, 0, this.radius + 18, 0, Math.PI * 2);
-        context.fill();
-      }
-      if (this.specialShotType === "tsutenkaku") {
-        context.globalAlpha = 0.78;
-        context.strokeStyle = "#fff4a8";
-        context.lineWidth = 5;
-        context.beginPath();
-        context.arc(0, 0, this.radius + 14 + Math.sin(this.spin) * 4, 0, Math.PI * 2);
-        context.stroke();
-        context.fillStyle = "rgba(255,216,61,0.34)";
-        context.beginPath();
-        context.arc(0, 0, this.radius + 20, 0, Math.PI * 2);
-        context.fill();
       }
       context.restore();
     }
-    context.rotate(this.spin);
     if (this.specialShotType === "soul") {
-      const orb = context.createRadialGradient(-this.radius * 0.35, -this.radius * 0.35, 4, 0, 0, this.radius);
-      orb.addColorStop(0, "#ffffff");
-      orb.addColorStop(0.45, "#ffd1e8");
-      orb.addColorStop(1, "#ff78b7");
-      context.fillStyle = orb;
-      context.beginPath();
-      context.arc(0, 0, this.radius * 1.08, 0, Math.PI * 2);
-      context.fill();
+      ShotArt.ball(context, 0, 0, this.radius * 1.08, this.spin, "soul");
       context.strokeStyle = "#fff0f8";
       context.lineWidth = 4;
       context.beginPath();
@@ -2560,8 +2238,7 @@ class Ball {
       return;
     }
     if (this.specialShotType === "devilShield") {
-      context.rotate(this.spin * 0.12);
-      context.globalCompositeOperation = "lighter";
+      context.rotate(this.spin * 1.12);
       context.globalAlpha = 0.36;
       context.strokeStyle = this.returning ? "#ffffff" : "#b56cff";
       context.lineWidth = 12;
@@ -2586,18 +2263,7 @@ class Ball {
       context.closePath();
       context.fill();
       context.stroke();
-      context.strokeStyle = "#c99cff";
-      context.lineWidth = 4;
-      context.beginPath();
-      context.moveTo(0, -this.radius * 1.08);
-      context.lineTo(0, this.radius * 1.14);
-      context.moveTo(-this.radius * 0.72, -this.radius * 0.1);
-      context.lineTo(this.radius * 0.72, -this.radius * 0.1);
-      context.stroke();
-      context.fillStyle = "#ff304a";
-      context.beginPath();
-      context.arc(0, -this.radius * 0.1, this.radius * 0.22, 0, Math.PI * 2);
-      context.fill();
+      ShotArt.shield(context, this.radius);
       context.restore();
       if (debugMode) {
         context.strokeStyle = "rgba(255,0,0,0.7)";
@@ -2609,10 +2275,9 @@ class Ball {
       return;
     }
     if (this.specialShotType === "boomerang") {
-      context.rotate(Math.PI * 0.15);
+      context.rotate(this.spin + Math.PI * 0.15);
       const bananaPulse = 1 + Math.sin(this.spin * 0.7) * 0.05;
       context.scale(bananaPulse, bananaPulse);
-      context.globalCompositeOperation = "lighter";
       context.globalAlpha = 0.5;
       context.strokeStyle = this.returning ? "#ffffff" : "#fff4a6";
       context.lineWidth = 10;
@@ -2634,12 +2299,7 @@ class Ball {
       context.closePath();
       context.fill();
       context.stroke();
-      context.fillStyle = "#fff29a";
-      context.beginPath();
-      context.arc(-this.radius * 0.1, -this.radius * 0.08, this.radius * 0.62, 0.25, Math.PI * 1.25, false);
-      context.strokeStyle = "rgba(255,255,255,0.55)";
-      context.lineWidth = 3;
-      context.stroke();
+      ShotArt.banana(context, this.radius);
       context.restore();
       if (debugMode) {
         context.strokeStyle = "rgba(255,0,0,0.7)";
@@ -2651,6 +2311,7 @@ class Ball {
       return;
     }
     if (this.specialShotType === "iron") {
+      context.rotate(this.spin);
       context.fillStyle = "#4d525b";
       context.strokeStyle = "#252a31";
       context.lineWidth = 5;
@@ -2667,10 +2328,7 @@ class Ball {
       context.closePath();
       context.fill();
       context.stroke();
-      context.fillStyle = "#747b86";
-      context.beginPath();
-      context.arc(-this.radius * 0.18, -this.radius * 0.22, this.radius * 0.22, 0, Math.PI * 2);
-      context.fill();
+      ShotArt.iron(context, this.radius, spikes);
       context.restore();
       if (debugMode) {
         context.strokeStyle = "rgba(255,0,0,0.7)";
@@ -2682,23 +2340,7 @@ class Ball {
       return;
     }
     if (this.counterShot) {
-      const core = context.createRadialGradient(-this.radius * 0.25, -this.radius * 0.3, 2, 0, 0, this.radius * 1.2);
-      core.addColorStop(0, "#ffffff");
-      core.addColorStop(0.38, "#e8fdff");
-      core.addColorStop(0.72, "#67dfff");
-      core.addColorStop(1, "#1655d8");
-      context.fillStyle = core;
-      context.beginPath();
-      context.arc(0, 0, this.radius * 1.04, 0, Math.PI * 2);
-      context.fill();
-      context.strokeStyle = "#fff36a";
-      context.lineWidth = 4;
-      context.beginPath();
-      context.arc(0, 0, this.radius * 0.92, -1.12, 1.12);
-      context.arc(0, 0, this.radius * 0.92, Math.PI - 1.12, Math.PI + 1.12);
-      context.moveTo(-this.radius, 0);
-      context.lineTo(this.radius, 0);
-      context.stroke();
+      ShotArt.ball(context, 0, 0, this.radius * 1.04, this.spin, this.galeCounter ? "gale" : "counter");
       context.restore();
       if (debugMode) {
         context.strokeStyle = "rgba(255,0,0,0.7)";
@@ -2709,29 +2351,7 @@ class Ball {
       }
       return;
     }
-    if (this.specialShotType === "hellfire") {
-      context.save();
-      context.globalCompositeOperation = "lighter";
-      context.globalAlpha = 0.46 + Math.sin(performance.now() / 70) * 0.1;
-      context.fillStyle = "#7b1cff";
-      context.beginPath();
-      context.arc(0, 0, this.radius * 1.9, 0, Math.PI * 2);
-      context.fill();
-      context.globalAlpha = 0.34;
-      context.fillStyle = "#ff263d";
-      context.beginPath();
-      context.arc(0, 0, this.radius * 1.35, 0, Math.PI * 2);
-      context.fill();
-      context.globalAlpha = 0.54;
-      context.fillStyle = "#050108";
-      context.beginPath();
-      context.arc(0, 0, this.radius * 0.92, 0, Math.PI * 2);
-      context.fill();
-      context.restore();
-    }
-    if (this.specialShotType === "arcanaSphere") {
-      this.drawArcanaSphereOrb(context);
-    }
+    context.rotate(this.spin);
     const blessingShot = (
       this.isFlying &&
       this.kind === "shoot" &&
@@ -3049,18 +2669,14 @@ class Ball {
       }
       context.restore();
     }
-    context.fillStyle = this.specialShotType === "iron" ? "#555a62" : this.specialShotType === "hellfire" ? "#050108" : this.specialShotType === "bloodDrain" ? "#5d0618" : devilClawShot ? "#3a0734" : this.demonShot ? "#21040a" : miniDevilPass ? "#2b063b" : "#f06a32";
-    context.beginPath();
-    context.arc(0, 0, this.radius, 0, Math.PI * 2);
-    context.fill();
-    context.strokeStyle = this.specialShotType === "iron" ? "#2f3339" : this.specialShotType === "hellfire" ? "#ff314b" : this.specialShotType === "bloodDrain" ? "#ff5a75" : devilClawShot ? "#ff4fb8" : this.demonShot ? "#7b1026" : miniDevilPass ? "#ff304a" : "#8e2f22";
-    context.lineWidth = 4;
-    context.beginPath();
-    context.arc(0, 0, this.radius * 0.9, -1.1, 1.1);
-    context.arc(0, 0, this.radius * 0.9, Math.PI - 1.1, Math.PI + 1.1);
-    context.moveTo(-this.radius, 0);
-    context.lineTo(this.radius, 0);
-    context.stroke();
+    if (this.specialShotType === "arcanaSphere") {
+      this.drawArcanaSphereOrb(context);
+    } else {
+      context.rotate(-this.spin);
+      const skin = this.specialShotType || (this.demonShot ? "demon" : miniDevilPass ? "mini" : "normal");
+      ShotArt.ball(context, 0, 0, this.radius, this.spin, skin);
+      if (this.specialShotType === "ufoSpin") ShotArt.saucer(context, this.radius, this.spin);
+    }
     context.restore();
 
     if (debugMode) {
@@ -3081,28 +2697,7 @@ class Ball {
     const sideY = tailX;
     const trailWidth = 14 + charge * 28;
     context.save();
-    context.globalCompositeOperation = "lighter";
-    if (this.arcanaTrail.length > 1) {
-      context.lineCap = "round";
-      context.lineJoin = "round";
-      context.beginPath();
-      this.arcanaTrail.forEach((point, index) => {
-        if (index === 0) context.moveTo(point.x, point.y);
-        else context.lineTo(point.x, point.y);
-      });
-      context.globalAlpha = 0.2 + charge * 0.28;
-      context.strokeStyle = "#4d136e";
-      context.lineWidth = trailWidth * 1.55;
-      context.stroke();
-      context.globalAlpha = 0.42 + charge * 0.32;
-      context.strokeStyle = "#9b2cff";
-      context.lineWidth = trailWidth;
-      context.stroke();
-      context.globalAlpha = 0.5 + charge * 0.34;
-      context.strokeStyle = "#e1b8ff";
-      context.lineWidth = Math.max(4, trailWidth * 0.28);
-      context.stroke();
-    }
+    ShotArt.ribbon(context, this.arcanaTrail, trailWidth * 1.55, "#4d136e", "#9b2cff", "#e1b8ff");
 
     const runeCount = 12 + Math.floor(charge * 10);
     const runeColors = ["#ffffff", "#d8b6ff", "#9fdcff", "#ff6ee7"];
@@ -3174,16 +2769,13 @@ class Ball {
     const time = performance.now();
     const auraRadius = this.radius * (1.88 + charge * 0.96);
     context.save();
-    context.globalCompositeOperation = "lighter";
-    context.globalAlpha = 0.22 + charge * 0.32;
-    context.fillStyle = "#7b2cff";
+    const aura = context.createRadialGradient(0, 0, this.radius, 0, 0, auraRadius);
+    aura.addColorStop(0, "#480973");
+    aura.addColorStop(0.6, "#6f20cca8");
+    aura.addColorStop(1, "#7b2cff00");
+    context.fillStyle = aura;
     context.beginPath();
     context.arc(0, 0, auraRadius, 0, Math.PI * 2);
-    context.fill();
-    context.globalAlpha = 0.16 + charge * 0.2;
-    context.fillStyle = "#9fdcff";
-    context.beginPath();
-    context.arc(0, 0, this.radius * (1.18 + charge * 0.38), 0, Math.PI * 2);
     context.fill();
 
     this.drawArcanaCircle(context, this.spin * (1.35 + charge * 1.3), this.radius * (2.05 + charge * 0.72), "#f2e5ff", 1, 1.12);
@@ -3197,27 +2789,13 @@ class Ball {
     context.restore();
 
     context.save();
-    context.globalCompositeOperation = "source-over";
-    const crystal = context.createRadialGradient(-this.radius * 0.42, -this.radius * 0.5, 3, 0, 0, this.radius * 1.2);
-    crystal.addColorStop(0, "rgba(255,255,255,0.95)");
-    crystal.addColorStop(0.18, "rgba(199,153,255,0.8)");
-    crystal.addColorStop(0.48, "rgba(54,12,88,0.86)");
-    crystal.addColorStop(1, "rgba(10,3,18,0.98)");
-    context.fillStyle = crystal;
-    context.beginPath();
-    context.arc(0, 0, this.radius * (1.02 + charge * 0.08), 0, Math.PI * 2);
-    context.fill();
+    context.rotate(-this.spin);
+    ShotArt.ball(context, 0, 0, this.radius * (1.02 + charge * 0.08), this.spin, "arcanaSphere");
     context.strokeStyle = "rgba(231,206,255,0.82)";
     context.lineWidth = 4 + charge * 2;
     context.beginPath();
     context.arc(0, 0, this.radius * 1.14, 0, Math.PI * 2);
     context.stroke();
-    context.globalCompositeOperation = "lighter";
-    context.globalAlpha = 0.66;
-    context.fillStyle = "#ffffff";
-    context.beginPath();
-    context.ellipse(-this.radius * 0.34, -this.radius * 0.38, this.radius * 0.18, this.radius * 0.1, -0.55, 0, Math.PI * 2);
-    context.fill();
     context.restore();
   }
 
@@ -3356,63 +2934,7 @@ class Ball {
     context.ellipse(this.x, this.y + 12, this.radius * (1.25 + descent * 0.25), this.radius * 0.38, 0, 0, Math.PI * 2);
     context.fill();
 
-    context.globalCompositeOperation = "lighter";
-    for (let i = 0; i < 14; i += 1) {
-      const angle = time / 180 + i * Math.PI * 2 / 14;
-      const distance = this.radius * (0.85 + (i % 4) * 0.2 + pulse * 0.18);
-      const sx = this.x + Math.cos(angle) * distance;
-      const sy = drawY + Math.sin(angle) * distance * 0.62;
-      context.globalAlpha = 0.22 + (i % 3) * 0.06;
-      context.fillStyle = i % 2 === 0 ? palette.glow : palette.smoke;
-      context.beginPath();
-      context.arc(sx, sy, 4 + (i % 4) * 1.5, 0, Math.PI * 2);
-      context.fill();
-    }
-
-    context.globalAlpha = 0.44 + pulse * 0.22;
-    context.strokeStyle = palette.crack;
-    context.lineWidth = 12;
-    context.beginPath();
-    context.arc(this.x, drawY, this.radius * 1.16, 0, Math.PI * 2);
-    context.stroke();
-    context.globalCompositeOperation = "source-over";
-    context.globalAlpha = 1;
-
-    const gradient = context.createRadialGradient(this.x - this.radius * 0.28, drawY - this.radius * 0.34, this.radius * 0.18, this.x, drawY, this.radius * 1.05);
-    gradient.addColorStop(0, palette.rock0);
-    gradient.addColorStop(0.55, palette.rock1);
-    gradient.addColorStop(1, palette.rock2);
-    context.fillStyle = gradient;
-    context.strokeStyle = "#070404";
-    context.lineWidth = 5;
-    context.beginPath();
-    context.arc(this.x, drawY, this.radius, 0, Math.PI * 2);
-    context.fill();
-    context.stroke();
-
-    const cracks = [
-      [-0.52, -0.18, -0.18, 0.08, -0.34, 0.46, 0.02, 0.66],
-      [0.1, -0.62, 0.44, -0.28, 0.26, 0.02, 0.62, 0.28],
-      [-0.08, -0.76, 0.08, -0.34, -0.12, -0.02, 0.12, 0.24]
-    ];
-    context.save();
-    context.globalCompositeOperation = "lighter";
-    for (const crack of cracks) {
-      context.strokeStyle = palette.crack;
-      context.lineWidth = 6;
-      context.lineCap = "round";
-      context.lineJoin = "round";
-      context.beginPath();
-      context.moveTo(this.x + crack[0] * this.radius, drawY + crack[1] * this.radius);
-      for (let i = 2; i < crack.length; i += 2) {
-        context.lineTo(this.x + crack[i] * this.radius, drawY + crack[i + 1] * this.radius);
-      }
-      context.stroke();
-      context.strokeStyle = palette.hot;
-      context.lineWidth = 2;
-      context.stroke();
-    }
-    context.restore();
+    ShotArt.meteor(context, this, drawY, palette, pulse);
 
     if (debugMode) {
       context.strokeStyle = "rgba(255,0,0,0.7)";
@@ -3431,12 +2953,11 @@ class Ball {
     const sideX = -tailY;
     const sideY = tailX;
     context.save();
-    context.globalCompositeOperation = "lighter";
     for (let i = 0; i < this.ufoSpinTrail.length; i += 1) {
       const point = this.ufoSpinTrail[i];
       const age = (i + 1) / Math.max(1, this.ufoSpinTrail.length);
       context.globalAlpha = age * 0.34;
-      context.strokeStyle = i % 2 === 0 ? "#7cffcb" : "#58d7ff";
+      context.strokeStyle = i % 2 === 0 ? "#00be92" : "#007ca8";
       context.lineWidth = 2 + age * 5;
       context.beginPath();
       context.ellipse(point.x, point.y, this.radius * (1.15 + age * 0.25), this.radius * (0.32 + age * 0.08), point.spin * 0.1, 0, Math.PI * 2);
@@ -3471,7 +2992,6 @@ class Ball {
 
   drawLockRocket(context, debugMode) {
     const drawY = this.y - this.z;
-    const speed = Math.hypot(this.vx, this.vy) || 1;
     const angle = Math.atan2(this.vy, this.vx);
     const pulse = 1 + Math.sin(performance.now() / 55) * 0.08;
 
@@ -3542,7 +3062,7 @@ class Ball {
     context.closePath();
     context.fill();
 
-    context.fillStyle = "#61717c";
+    context.fillStyle = "#fc5238";
     context.strokeStyle = "#27343c";
     context.lineWidth = 3;
     context.beginPath();
@@ -3573,14 +3093,7 @@ class Ball {
     context.fill();
     context.stroke();
 
-    context.strokeStyle = this.lockRocketPhase === "terminal" ? "#ff4d4d" : "#4ff5df";
-    context.shadowColor = context.strokeStyle;
-    context.shadowBlur = 14;
-    context.lineWidth = 5;
-    context.beginPath();
-    context.arc(0, 0, this.radius * 0.58, -1.15, 1.15);
-    context.stroke();
-    context.shadowBlur = 0;
+    ShotArt.machine(context, this.radius * pulse, false, 0, this.lockRocketPhase === "terminal");
 
     if (this.lockRocketPhase === "terminal") {
       context.globalAlpha = 0.32 + Math.sin(performance.now() / 45) * 0.1;
@@ -3625,9 +3138,6 @@ class Ball {
     const drawY = this.y - this.z;
     const holding = this.clockStopPhase === "hold";
     const bursting = this.clockStopPhase === "burst";
-    const speed = Math.hypot(this.vx, this.vy) || 1;
-    const tailX = -this.vx / speed;
-    const tailY = -this.vy / speed;
     const pulse = 0.5 + Math.sin(performance.now() / 55) * 0.5;
 
     context.save();
@@ -3673,30 +3183,14 @@ class Ball {
       context.restore();
     }
 
-    if (!holding) {
-      context.save();
-      context.globalCompositeOperation = "lighter";
-      context.lineCap = "round";
-      context.globalAlpha = bursting ? 0.82 : 0.4;
-      context.strokeStyle = bursting ? "#5bffe9" : "#b8fff5";
-      context.lineWidth = bursting ? 20 : 10;
-      context.beginPath();
-      context.moveTo(this.x + tailX * 14, drawY + tailY * 14);
-      context.lineTo(this.x + tailX * (bursting ? 210 : 92), drawY + tailY * (bursting ? 210 : 92));
-      context.stroke();
-      context.strokeStyle = "#ffffff";
-      context.lineWidth = bursting ? 7 : 4;
-      context.stroke();
-      context.restore();
-    }
+    if (!holding) ShotArt.flight(context, this, drawY, bursting ? 1 : 0.45);
 
     context.translate(this.x, drawY);
     if (holding) {
       context.save();
-      context.globalCompositeOperation = "lighter";
       context.globalAlpha = 0.72 + pulse * 0.2;
-      this.drawClockGear(context, this.radius + 24, 16, this.spin, "#55f5df", 7);
-      this.drawClockGear(context, this.radius + 50, 20, -this.spin * 0.72, "#fff06a", 5);
+      ShotArt.gear(context, this.radius + 24, 16, this.spin, "#55f5df", 7);
+      ShotArt.gear(context, this.radius + 50, 20, -this.spin * 0.72, "#fff06a", 5);
       context.restore();
 
       const remaining = Math.max(0, CLOCK_STOP_DURATION - this.clockStopElapsed);
@@ -3712,9 +3206,8 @@ class Ball {
       context.fillText(count, 0, -this.radius - 58);
     } else if (bursting) {
       context.save();
-      context.globalCompositeOperation = "lighter";
       context.globalAlpha = 0.58;
-      this.drawClockGear(context, this.radius + 18 + pulse * 8, 14, -this.spin, "#63ffe9", 5);
+      ShotArt.gear(context, this.radius + 18 + pulse * 8, 14, -this.spin, "#63ffe9", 5);
       context.restore();
     }
 
@@ -3730,15 +3223,7 @@ class Ball {
     context.arc(0, 0, this.radius * 1.08, 0, Math.PI * 2);
     context.fill();
     context.stroke();
-    context.strokeStyle = "#58f4df";
-    context.lineWidth = 4;
-    context.beginPath();
-    context.arc(0, 0, this.radius * 0.64, this.spin, this.spin + Math.PI * 1.45);
-    context.stroke();
-    context.fillStyle = "#203038";
-    context.beginPath();
-    context.arc(0, 0, this.radius * 0.22, 0, Math.PI * 2);
-    context.fill();
+    ShotArt.machine(context, this.radius * 1.08, true, this.spin);
     context.restore();
 
     if (debugMode) {
@@ -3750,28 +3235,6 @@ class Ball {
     }
   }
 
-  drawClockGear(context, radius, teeth, rotation, color, lineWidth) {
-    context.save();
-    context.rotate(rotation);
-    context.strokeStyle = color;
-    context.lineWidth = lineWidth;
-    context.beginPath();
-    for (let index = 0; index < teeth * 2; index += 1) {
-      const angle = index * Math.PI / teeth;
-      const toothRadius = radius * (index % 2 === 0 ? 1.16 : 0.91);
-      const x = Math.cos(angle) * toothRadius;
-      const y = Math.sin(angle) * toothRadius;
-      if (index === 0) context.moveTo(x, y);
-      else context.lineTo(x, y);
-    }
-    context.closePath();
-    context.stroke();
-    context.beginPath();
-    context.arc(0, 0, radius * 0.64, 0, Math.PI * 2);
-    context.stroke();
-    context.restore();
-  }
-
   drawDemonShotAura(context, drawY) {
     const speed = Math.hypot(this.vx, this.vy) || 1;
     const tailX = -this.vx / speed;
@@ -3780,7 +3243,6 @@ class Ball {
     const auraRadius = this.radius * (1.34 + pulse * 0.22);
 
     context.save();
-    context.globalCompositeOperation = "lighter";
     context.lineCap = "round";
     context.globalAlpha = 0.42;
     context.strokeStyle = "#240008";
@@ -3830,10 +3292,6 @@ class Ball {
   drawKiaiStraight(context, debugMode) {
     const braveSlash = this.specialShotType === "braveSlash";
     const gigaBreak = this.specialShotType === "gigaBreak";
-    const fireball = this.specialShotType === "fireball";
-    const holyLance = this.specialShotType === "holyLance";
-    const shiningArrow = this.specialShotType === "shiningArrow";
-    const hundredRush = this.specialShotType === "hundredRush";
     const lunaticMirage = this.specialShotType === "lunaticMirage";
     const drawY = this.y - this.z;
     const speed = Math.hypot(this.vx, this.vy) || 1;
@@ -3842,7 +3300,6 @@ class Ball {
     const tailX = -directionX;
     const tailY = -directionY;
     const pulse = 0.5 + Math.sin(performance.now() / 48) * 0.5;
-    const auraRadius = this.radius * (1.36 + pulse * 0.18);
 
     context.save();
     context.fillStyle = "rgba(64, 38, 18, 0.28)";
@@ -3850,105 +3307,8 @@ class Ball {
     context.ellipse(this.x + 3, this.y + 10, this.radius * 1.16, this.radius * 0.4, 0, 0, Math.PI * 2);
     context.fill();
 
-    context.globalCompositeOperation = "lighter";
-    context.lineCap = "round";
-    const trailLength = 150 + pulse * 34;
-    const drawTrail = (color, width, lengthScale, alpha) => {
-      context.globalAlpha = alpha;
-      context.strokeStyle = color;
-      context.lineWidth = width;
-      context.beginPath();
-      context.moveTo(this.x + tailX * 8, drawY + tailY * 8);
-      context.lineTo(
-        this.x + tailX * trailLength * lengthScale,
-        drawY + tailY * trailLength * lengthScale
-      );
-      context.stroke();
-    };
-    const braveSurge = braveSlash && (this.braveSlashSurged || this.braveSlashSurgeTimer > 0);
-    const outerTrail = shiningArrow ? "#ffe36a" : lunaticMirage ? "#5c4dff" : hundredRush ? "#dff7ff" : holyLance ? "#fff4a8" : fireball ? "#ff2f16" : gigaBreak ? "#5a1410" : braveSlash ? "#ffd83d" : "#ef3f24";
-    const middleTrail = shiningArrow ? "#ffffff" : lunaticMirage ? "#d8b6ff" : hundredRush ? "#ffffff" : holyLance ? "#ffffff" : fireball ? "#ffb02e" : gigaBreak ? "#a92318" : braveSlash ? "#fffdf1" : "#ffc52f";
-    drawTrail(outerTrail, this.radius * (shiningArrow ? 0.42 : lunaticMirage ? 0.94 : hundredRush ? 1.08 : holyLance ? 0.72 : braveSlash ? (braveSurge ? 0.86 : 0.7) : gigaBreak ? 1.38 : fireball ? 1.55 : 1.25), shiningArrow ? 1.48 : lunaticMirage ? 1.16 : hundredRush ? 1.28 : holyLance ? 1.28 : braveSlash ? 1.28 : gigaBreak ? 0.96 : fireball ? 1.08 : 1, hundredRush ? 0.62 : fireball ? 0.56 : braveSlash ? 0.58 : lunaticMirage ? 0.52 : 0.4);
-    drawTrail(middleTrail, this.radius * (shiningArrow ? 0.2 : lunaticMirage ? 0.52 : hundredRush ? 0.86 : holyLance ? 0.38 : braveSlash ? 0.34 : fireball ? 0.86 : gigaBreak ? 0.92 : 0.72), shiningArrow ? 1.36 : lunaticMirage ? 1.02 : hundredRush ? 1.04 : holyLance ? 1.16 : braveSlash ? 1.05 : 0.9, hundredRush ? 0.82 : fireball ? 0.8 : lunaticMirage ? 0.72 : 0.68);
+    ShotArt.flight(context, this, drawY);
     if (braveSlash) {
-      const sideGap = this.radius * 0.62;
-      for (let lane = -1; lane <= 1; lane += 2) {
-        context.globalAlpha = 0.9;
-        context.strokeStyle = lane < 0 ? "#fffdf1" : "#8fd8ff";
-        context.lineWidth = this.radius * 0.2;
-        context.beginPath();
-        context.moveTo(this.x + tailX * 18 + -directionY * sideGap * lane, drawY + tailY * 18 + directionX * sideGap * lane);
-        context.lineTo(this.x + tailX * 230 + -directionY * sideGap * lane * 0.3, drawY + tailY * 230 + directionX * sideGap * lane * 0.3);
-        context.stroke();
-      }
-      for (let lane = -1; lane <= 1; lane += 2) {
-        context.globalAlpha = 0.48;
-        context.strokeStyle = "#ffd83d";
-        context.lineWidth = this.radius * 0.34;
-        context.beginPath();
-        context.moveTo(this.x + tailX * 10 + -directionY * sideGap * 1.55 * lane, drawY + tailY * 10 + directionX * sideGap * 1.55 * lane);
-        context.lineTo(this.x + tailX * 165 + -directionY * sideGap * 0.55 * lane, drawY + tailY * 165 + directionX * sideGap * 0.55 * lane);
-        context.stroke();
-      }
-    } else {
-      drawTrail("#ffffff", this.radius * (shiningArrow ? 0.12 : lunaticMirage ? 0.18 : holyLance ? 0.18 : 0.24), shiningArrow ? 1.22 : lunaticMirage ? 0.92 : holyLance ? 1.04 : 0.82, 0.94);
-    }
-
-    context.globalAlpha = 0.78;
-    context.strokeStyle = shiningArrow ? "#ffe36a" : lunaticMirage ? "#d8b6ff" : hundredRush ? "#f7f7ff" : holyLance ? "#fff4a8" : fireball ? "#ffd36a" : gigaBreak ? "#1b1010" : braveSlash ? "#fff4a8" : "#fff0a0";
-    context.lineWidth = shiningArrow ? 3 : lunaticMirage ? 3.5 : holyLance ? 3.5 : braveSlash ? 3.5 : 5;
-    for (let index = 0; index < 12; index += 1) {
-      const angle = this.spin * 0.55 + index * Math.PI / 6;
-      const inner = auraRadius * 1.18;
-      const outer = inner + (shiningArrow ? 8 : lunaticMirage ? 11 : holyLance ? 10 : braveSlash ? 13 : 18) + (index % 3) * (shiningArrow ? 3 : lunaticMirage ? 5 : holyLance ? 4 : braveSlash ? 6 : 8);
-      context.beginPath();
-      context.moveTo(this.x + Math.cos(angle) * inner, drawY + Math.sin(angle) * inner);
-      context.lineTo(this.x + Math.cos(angle) * outer, drawY + Math.sin(angle) * outer);
-      context.stroke();
-    }
-
-    if (braveSlash) {
-      context.globalAlpha = 0.88;
-      context.fillStyle = "rgba(255,253,241,0.78)";
-      context.beginPath();
-      context.moveTo(this.x + directionX * this.radius * 2.25, drawY + directionY * this.radius * 2.25);
-      context.lineTo(this.x + tailX * this.radius * 1.2 + -directionY * this.radius * 0.48, drawY + tailY * this.radius * 1.2 + directionX * this.radius * 0.48);
-      context.lineTo(this.x + tailX * this.radius * 3.25, drawY + tailY * this.radius * 3.25);
-      context.lineTo(this.x + tailX * this.radius * 1.2 + directionY * this.radius * 0.48, drawY + tailY * this.radius * 1.2 - directionX * this.radius * 0.48);
-      context.closePath();
-      context.fill();
-      context.strokeStyle = "#ffd83d";
-      context.lineWidth = 4;
-      context.globalAlpha = 0.82;
-      context.stroke();
-      context.save();
-      context.translate(this.x, drawY);
-      context.rotate(this.spin * 0.16);
-      context.scale(1, 0.46);
-      context.globalCompositeOperation = "lighter";
-      context.strokeStyle = "#fffdf1";
-      context.lineWidth = 4;
-      context.globalAlpha = 0.72;
-      context.beginPath();
-      context.arc(0, 0, this.radius * 2.4, 0, Math.PI * 2);
-      context.stroke();
-      context.strokeStyle = "#8fd8ff";
-      context.lineWidth = 3;
-      context.globalAlpha = 0.52;
-      context.beginPath();
-      context.arc(0, 0, this.radius * 1.55, 0, Math.PI * 2);
-      context.stroke();
-      context.restore();
-      context.fillStyle = "#8fd8ff";
-      for (let i = 0; i < 28; i += 1) {
-        const distance = 16 + i * 11;
-        const side = Math.sin(this.spin * 0.2 + i * 1.4) * (24 + (i % 5) * 4);
-        context.globalAlpha = 0.46 + (i % 4) * 0.1;
-        context.fillStyle = i % 3 === 0 ? "#fffdf1" : i % 3 === 1 ? "#ffd83d" : "#8fd8ff";
-        context.beginPath();
-        context.arc(this.x + tailX * distance + -directionY * side, drawY + tailY * distance + directionX * side, 2 + i % 3, 0, Math.PI * 2);
-        context.fill();
-      }
       if (this.braveSlashSurgeTimer > 0) {
         const ringProgress = 1 - this.braveSlashSurgeTimer / 0.36;
         context.save();
@@ -3975,7 +3335,7 @@ class Ball {
       context.translate(this.x, drawY);
       context.rotate(axeAngle);
       context.globalCompositeOperation = "source-over";
-      context.globalAlpha = 0.86;
+      context.globalAlpha = 1;
       context.lineCap = "round";
       context.strokeStyle = "#241713";
       context.lineWidth = Math.max(7, this.radius * 0.26);
@@ -3994,8 +3354,11 @@ class Ball {
         context.scale(side, 1);
         const bladeGradient = context.createLinearGradient(this.radius * 0.52, -this.radius * 1.18, this.radius * 1.95, this.radius * 1.18);
         bladeGradient.addColorStop(0, "#fff0c0");
-        bladeGradient.addColorStop(0.42, "#c9ccd4");
-        bladeGradient.addColorStop(1, "#515760");
+        bladeGradient.addColorStop(0.28, "#fcfbff");
+        bladeGradient.addColorStop(0.46, "#65718a");
+        bladeGradient.addColorStop(0.62, "#1d243b");
+        bladeGradient.addColorStop(0.85, "#aeb3c7");
+        bladeGradient.addColorStop(1, "#fcfaff");
         context.fillStyle = bladeGradient;
         context.strokeStyle = "#191d22";
         context.lineWidth = 4;
@@ -4022,7 +3385,6 @@ class Ball {
         context.stroke();
         context.restore();
       }
-      context.globalCompositeOperation = "lighter";
       context.globalAlpha = 0.62;
       context.strokeStyle = "#ff6244";
       context.lineWidth = 6;
@@ -4032,23 +3394,12 @@ class Ball {
       context.stroke();
       context.restore();
 
-      context.globalAlpha = 0.76;
-      context.strokeStyle = "#1b1110";
-      context.lineWidth = 16;
-      for (let index = -2; index <= 2; index += 1) {
-        const side = index * this.radius * 0.44;
-        context.beginPath();
-        context.moveTo(this.x + tailX * 18 + -directionY * side, drawY + tailY * 18 + directionX * side);
-        context.lineTo(this.x + tailX * (148 + index * 8) + -directionY * side * 0.42, drawY + tailY * (148 + index * 8) + directionX * side * 0.42);
-        context.stroke();
-      }
       context.globalAlpha = 0.62;
       context.strokeStyle = "#c73726";
       context.lineWidth = 7;
       for (let wave = 0; wave < 4; wave += 1) {
         const ahead = this.radius * (1.6 + wave * 0.15);
         const rx = this.radius * (1.4 + wave * 0.32);
-        const ry = this.radius * (0.72 + wave * 0.14);
         context.save();
         context.translate(this.x + directionX * ahead - directionY * Math.sin(this.spin * 0.5 + wave) * 6, drawY + directionY * ahead + directionX * Math.sin(this.spin * 0.5 + wave) * 6);
         context.rotate(Math.atan2(directionY, directionX));
@@ -4076,91 +3427,6 @@ class Ball {
         context.ellipse(this.x + tailX * distance + -directionY * side, this.y + 12 + tailY * distance * 0.2, 16 + i, 6 + i * 0.3, 0, 0, Math.PI * 2);
         context.fill();
       }
-      context.globalCompositeOperation = "lighter";
-    }
-    if (fireball) {
-      const time = performance.now();
-      context.globalAlpha = 0.86;
-      context.fillStyle = "#ff7a1f";
-      for (let i = 0; i < 16; i += 1) {
-        const distance = 18 + i * 13;
-        const side = Math.sin(time / 45 + i * 1.4) * (13 + i * 1.2);
-        context.beginPath();
-        context.arc(this.x + tailX * distance + -directionY * side, drawY + tailY * distance + directionX * side, 6 + i % 5, 0, Math.PI * 2);
-        context.fill();
-      }
-    }
-    if (holyLance) {
-      context.globalAlpha = 0.92;
-      context.fillStyle = "rgba(255,255,255,0.9)";
-      context.beginPath();
-      context.moveTo(this.x + directionX * this.radius * 2.1, drawY + directionY * this.radius * 2.1);
-      context.lineTo(this.x + tailX * this.radius * 1.3 + -directionY * this.radius * 0.36, drawY + tailY * this.radius * 1.3 + directionX * this.radius * 0.36);
-      context.lineTo(this.x + tailX * this.radius * 4.2, drawY + tailY * this.radius * 4.2);
-      context.lineTo(this.x + tailX * this.radius * 1.3 + directionY * this.radius * 0.36, drawY + tailY * this.radius * 1.3 - directionX * this.radius * 0.36);
-      context.closePath();
-      context.fill();
-    }
-    if (shiningArrow) {
-      context.globalAlpha = 0.96;
-      context.fillStyle = "#fffdf1";
-      context.beginPath();
-      context.moveTo(this.x + directionX * this.radius * 2.45, drawY + directionY * this.radius * 2.45);
-      context.lineTo(this.x + tailX * this.radius * 1.7 + -directionY * this.radius * 0.28, drawY + tailY * this.radius * 1.7 + directionX * this.radius * 0.28);
-      context.lineTo(this.x + tailX * this.radius * 4.8, drawY + tailY * this.radius * 4.8);
-      context.lineTo(this.x + tailX * this.radius * 1.7 + directionY * this.radius * 0.28, drawY + tailY * this.radius * 1.7 - directionX * this.radius * 0.28);
-      context.closePath();
-      context.fill();
-      context.fillStyle = "#ffd83d";
-      for (let i = 0; i < 12; i += 1) {
-        const distance = 18 + i * 18;
-        const side = Math.sin(this.spin * 0.3 + i) * 18;
-        context.beginPath();
-        context.arc(this.x + tailX * distance + -directionY * side, drawY + tailY * distance + directionX * side, 2 + i % 3, 0, Math.PI * 2);
-        context.fill();
-      }
-    }
-    if (hundredRush) {
-      const time = performance.now();
-      context.globalAlpha = 0.88;
-      context.lineCap = "round";
-      for (let wave = 0; wave < 6; wave += 1) {
-        const distance = 16 + wave * 28;
-        const cx = this.x + tailX * distance;
-        const cy = drawY + tailY * distance;
-        context.strokeStyle = wave % 2 === 0 ? "#ffffff" : "#bdf8ff";
-        context.lineWidth = Math.max(3, 9 - wave * 0.9);
-        context.beginPath();
-        context.ellipse(cx, cy, this.radius * (1.18 + wave * 0.22), this.radius * (0.42 + wave * 0.1), Math.atan2(this.vy, this.vx), 0, Math.PI * 2);
-        context.stroke();
-      }
-      context.strokeStyle = "rgba(255,255,255,0.78)";
-      context.lineWidth = 5.5;
-      for (let line = 0; line < 16; line += 1) {
-        const distance = 18 + line * 13;
-        const side = Math.sin(time / 42 + line * 1.55) * (18 + line * 1.15);
-        const px = this.x + tailX * distance + -directionY * side;
-        const py = drawY + tailY * distance + directionX * side;
-        context.beginPath();
-        context.moveTo(px - tailX * 16, py - tailY * 16);
-        context.lineTo(px + tailX * 30, py + tailY * 30);
-        context.stroke();
-      }
-      for (let fist = 0; fist < 9; fist += 1) {
-        const distance = 26 + fist * 18;
-        const side = (fist % 2 === 0 ? -1 : 1) * (26 + Math.sin(time / 54 + fist) * 11);
-        const px = this.x + tailX * distance + -directionY * side;
-        const py = drawY + tailY * distance + directionX * side;
-        context.fillStyle = fist % 3 === 0 ? "rgba(189,248,255,0.62)" : "rgba(255,255,255,0.6)";
-        context.beginPath();
-        context.ellipse(px, py, this.radius * 0.5, this.radius * 0.32, Math.atan2(this.vy, this.vx), 0, Math.PI * 2);
-        context.fill();
-        context.strokeStyle = "rgba(255,255,255,0.72)";
-        context.lineWidth = 2.5;
-        context.beginPath();
-        context.arc(px + directionX * this.radius * 0.18, py + directionY * this.radius * 0.18, this.radius * 0.34, -Math.PI * 0.25, Math.PI * 1.45);
-        context.stroke();
-      }
     }
     if (lunaticMirage) {
       const time = performance.now();
@@ -4187,7 +3453,7 @@ class Ball {
         const py = drawY + tailY * back + directionX * side;
         const fade = this.lunaticMirageSurged ? 0.22 : 0.46;
         context.globalAlpha = fade + Math.sin(offsetPhase) * 0.08;
-        context.fillStyle = index === 0 ? "rgba(248, 241, 255, 0.46)" : "rgba(140, 120, 255, 0.42)";
+        context.fillStyle = index === 0 ? "#6634c5" : "#372577";
         context.beginPath();
         context.arc(px, py, this.radius * (0.86 - index * 0.05), 0, Math.PI * 2);
         context.fill();
@@ -4252,38 +3518,17 @@ class Ball {
       }
     }
 
+    context.globalAlpha = 1;
     context.translate(this.x, drawY);
-    const aura = context.createRadialGradient(-this.radius * 0.2, -this.radius * 0.24, 3, 0, 0, auraRadius);
-    aura.addColorStop(0, "rgba(255,255,255,1)");
-    aura.addColorStop(0.34, shiningArrow ? "rgba(255,255,255,0.98)" : lunaticMirage ? "rgba(248,241,255,0.96)" : hundredRush ? "rgba(247,247,255,0.96)" : holyLance ? "rgba(255,255,255,0.98)" : braveSlash ? "rgba(255,253,241,0.98)" : fireball ? "rgba(255,216,90,0.96)" : gigaBreak ? "rgba(160,48,34,0.9)" : "rgba(255,238,103,0.96)");
-    aura.addColorStop(0.7, shiningArrow ? "rgba(255,216,61,0.72)" : lunaticMirage ? "rgba(107,92,255,0.7)" : hundredRush ? "rgba(132,164,255,0.58)" : holyLance ? "rgba(255,216,61,0.7)" : braveSlash ? "rgba(255,216,61,0.72)" : fireball ? "rgba(255,78,22,0.78)" : gigaBreak ? "rgba(64,18,14,0.78)" : "rgba(255,107,36,0.7)");
-    aura.addColorStop(1, shiningArrow ? "rgba(255,216,61,0)" : lunaticMirage ? "rgba(107,92,255,0)" : hundredRush ? "rgba(132,164,255,0)" : holyLance ? "rgba(255,216,61,0)" : braveSlash ? "rgba(255,216,61,0)" : fireball ? "rgba(255,42,12,0)" : gigaBreak ? "rgba(32,10,8,0)" : "rgba(227,42,27,0)");
-    context.globalAlpha = 0.94;
-    context.fillStyle = aura;
-    context.beginPath();
-    context.arc(0, 0, auraRadius, 0, Math.PI * 2);
-    context.fill();
-
-    context.rotate(this.spin);
-    context.globalAlpha = 0.96;
-    context.fillStyle = shiningArrow ? "#fffdf1" : lunaticMirage ? "#f8f1ff" : hundredRush ? "#f7f7ff" : holyLance ? "#fffdf1" : fireball ? "#ff7a1f" : gigaBreak ? "#4a1510" : "#fffdf1";
-    context.beginPath();
-    context.arc(0, 0, this.radius * 0.72, 0, Math.PI * 2);
-    context.fill();
-    context.strokeStyle = shiningArrow ? "#ffd83d" : lunaticMirage ? "#6f5cff" : hundredRush ? "#b8c7ff" : holyLance ? "#fff4a8" : braveSlash ? "#ffd83d" : fireball ? "#ff7a1f" : gigaBreak ? "#1d1010" : "#ffd83d";
+    const style = ShotArt.styles[this.specialShotType];
+    context.fillStyle = style.body;
+    context.strokeStyle = style.light;
     context.lineWidth = 7;
     context.beginPath();
     context.arc(0, 0, this.radius * 0.93, 0, Math.PI * 2);
+    context.fill();
     context.stroke();
-
-    context.strokeStyle = shiningArrow ? "#fff4a8" : lunaticMirage ? "#d8b6ff" : hundredRush ? "#ffffff" : holyLance ? "#fff4a8" : braveSlash ? "#fffdf1" : fireball ? "#ffd36a" : gigaBreak ? "#ff6244" : "#fff8c4";
-    context.lineWidth = 4;
-    for (let index = 0; index < 3; index += 1) {
-      const offset = (index - 1) * this.radius * 0.42;
-      context.beginPath();
-      context.ellipse(0, offset, this.radius * 1.28, this.radius * 0.34, index * 0.5, 0, Math.PI * 1.55);
-      context.stroke();
-    }
+    ShotArt.ball(context, 0, 0, this.radius * 0.72, this.spin, this.specialShotType);
     context.restore();
 
     if (debugMode) {
@@ -4302,30 +3547,6 @@ class Ball {
     const sideX = -tailY;
     const sideY = tailX;
     context.save();
-    context.globalCompositeOperation = "lighter";
-    context.lineCap = "round";
-    context.globalAlpha = 0.45;
-    context.strokeStyle = "#d92f45";
-    context.lineWidth = 30;
-    context.beginPath();
-    context.moveTo(this.x + tailX * 12, drawY + tailY * 12);
-    context.lineTo(this.x + tailX * 184, drawY + tailY * 184);
-    context.stroke();
-    context.globalAlpha = 0.82;
-    context.strokeStyle = "#ff725f";
-    context.lineWidth = 17;
-    context.beginPath();
-    context.moveTo(this.x + tailX * 8, drawY + tailY * 8);
-    context.lineTo(this.x + tailX * 154, drawY + tailY * 154);
-    context.stroke();
-    context.globalAlpha = 0.95;
-    context.strokeStyle = "#ffffff";
-    context.lineWidth = 6;
-    context.beginPath();
-    context.moveTo(this.x, drawY);
-    context.lineTo(this.x + tailX * 126, drawY + tailY * 126);
-    context.stroke();
-
     for (let lane = -1; lane <= 1; lane += 2) {
       context.globalAlpha = 0.7;
       context.strokeStyle = lane < 0 ? "#68e8ff" : "#ffd83d";
@@ -4368,25 +3589,9 @@ class Ball {
     const trail = this.boomerangTrail;
     const shieldStyle = this.specialShotType === "devilShield";
     if (trail.length > 1) {
-      const drawTrail = (color, width, alpha) => {
-        context.globalAlpha = alpha;
-        context.strokeStyle = color;
-        context.lineWidth = width;
-        context.lineCap = "round";
-        context.lineJoin = "round";
-        context.beginPath();
-        trail.forEach((point, index) => {
-          const pointY = point.y - point.z;
-          if (index === 0) context.moveTo(point.x, pointY);
-          else context.lineTo(point.x, pointY);
-        });
-        context.stroke();
-      };
       context.save();
-      context.globalCompositeOperation = "lighter";
-      drawTrail(shieldStyle ? "#24052f" : "#8fcf34", 34, 0.18);
-      drawTrail(shieldStyle ? "#9b2cff" : "#ffd83d", 22, 0.48);
-      drawTrail(shieldStyle ? "#ffd1ff" : "#fff4a6", 8, 0.86);
+      if (shieldStyle) ShotArt.ribbon(context, trail, 34, "#24052f", "#9b2cff", "#ffd1ff");
+      else ShotArt.ribbon(context, trail, 34, "#8fcf34", "#ffbb14", "#fff4a6");
       for (let index = 4; index < trail.length; index += 6) {
         const point = trail[index];
         const alpha = index / trail.length * 0.42;
@@ -4458,9 +3663,6 @@ class Ball {
 
   drawSlapShot(context, debugMode) {
     const drawY = this.y - this.z;
-    const speed = Math.hypot(this.vx, this.vy) || 1;
-    const directionX = this.vx / speed;
-    const directionY = this.vy / speed;
     const angle = Math.atan2(this.vy, this.vx);
     const pulse = 0.5 + Math.sin(this.spin * 2.4) * 0.5;
 
@@ -4470,30 +3672,11 @@ class Ball {
     context.ellipse(this.x + 4, this.y + 10, this.radius * 1.28, this.radius * 0.4, 0, 0, Math.PI * 2);
     context.fill();
 
-    context.globalAlpha = 0.34 + pulse * 0.18;
-    context.strokeStyle = "#ff5a2a";
-    context.lineCap = "round";
-    for (let index = 0; index < 5; index += 1) {
-      const side = (index - 2) * 15;
-      const length = 105 + index * 13;
-      context.lineWidth = 13 - index * 1.2;
-      context.beginPath();
-      context.moveTo(
-        this.x - directionX * 24 - directionY * side,
-        drawY - directionY * 24 + directionX * side
-      );
-      context.lineTo(
-        this.x - directionX * length - directionY * side * 1.7,
-        drawY - directionY * length + directionX * side * 1.7
-      );
-      context.stroke();
-    }
-
-    context.globalAlpha = 1;
+    ShotArt.flight(context, this, drawY);
     context.translate(this.x, drawY);
     context.rotate(angle);
     context.scale(2.25, 2.25);
-    context.strokeStyle = "#9d3d2d";
+    context.strokeStyle = "#702334";
     context.lineWidth = 6;
     context.fillStyle = "#ffd1a3";
     context.beginPath();
@@ -4504,6 +3687,7 @@ class Ball {
     context.closePath();
     context.fill();
     context.stroke();
+    ShotArt.wrap(context);
 
     const palm = context.createRadialGradient(8, -16, 6, 10, 2, 58);
     palm.addColorStop(0, "#ffe8cf");
@@ -4515,9 +3699,6 @@ class Ball {
     context.fill();
     context.stroke();
 
-    context.strokeStyle = "#ffd1a3";
-    context.lineWidth = 18;
-    context.lineCap = "round";
     const fingers = [
       { x: 39, y: -35, length: 46 },
       { x: 45, y: -18, length: 58 },
@@ -4525,17 +3706,7 @@ class Ball {
       { x: 44, y: 18, length: 55 },
       { x: 34, y: 34, length: 40 }
     ];
-    for (const finger of fingers) {
-      context.beginPath();
-      context.moveTo(finger.x - 16, finger.y);
-      context.lineTo(finger.length, finger.y);
-      context.stroke();
-    }
-    context.strokeStyle = "#9d3d2d";
-    context.lineWidth = 4;
-    context.beginPath();
-    context.arc(12, 2, 22, -1.1, 1.1);
-    context.stroke();
+    ShotArt.hand(context, fingers);
 
     context.strokeStyle = "#fff2b5";
     context.lineWidth = 5;
@@ -4570,7 +3741,6 @@ class Ball {
     const sparkColor = pinkMode ? "#ffd1f0" : "#ffd1ff";
 
     context.save();
-    context.globalCompositeOperation = "lighter";
     context.lineCap = "round";
     context.lineJoin = "round";
 
@@ -4642,7 +3812,10 @@ class Ball {
     }
 
     context.globalAlpha = 0.48 + pulse * 0.22;
-    context.fillStyle = mainColor;
+    const halo = context.createRadialGradient(this.x, drawY, this.radius, this.x, drawY, this.radius * 1.65 * scale);
+    halo.addColorStop(0, mainColor);
+    halo.addColorStop(1, mainColor + "00");
+    context.fillStyle = halo;
     context.beginPath();
     context.arc(this.x, drawY, this.radius * 1.65 * scale, 0, Math.PI * 2);
     context.fill();
@@ -4661,7 +3834,6 @@ class Ball {
     const pulse = 0.72 + Math.sin(time / 48) * 0.18;
 
     context.save();
-    context.globalCompositeOperation = "lighter";
     context.lineCap = "round";
     context.lineJoin = "round";
 
@@ -4725,76 +3897,10 @@ class Ball {
 
   drawLightningZigzagBall(context, debugMode) {
     const drawY = this.y - this.z;
-    const pulse = 0.5 + Math.sin(this.spin * 1.7) * 0.5;
     context.save();
-    context.lineJoin = "miter";
-    context.lineCap = "square";
+    ShotArt.ribbon(context, this.lightningTrail, 34, "#126cc1", "#ffd400", "#fffbd1");
 
-    if (this.lightningTrail.length > 1) {
-      const traceTrail = () => {
-        context.beginPath();
-        context.moveTo(this.lightningTrail[0].x, this.lightningTrail[0].y);
-        for (let i = 1; i < this.lightningTrail.length; i += 1) {
-          context.lineTo(this.lightningTrail[i].x, this.lightningTrail[i].y);
-        }
-      };
-      context.globalAlpha = 0.5;
-      context.strokeStyle = "#42dfff";
-      context.lineWidth = 34;
-      traceTrail();
-      context.stroke();
-      context.globalAlpha = 0.96;
-      context.strokeStyle = "#ffd400";
-      context.lineWidth = 20;
-      traceTrail();
-      context.stroke();
-      context.globalAlpha = 1;
-      context.strokeStyle = "#fffbd1";
-      context.lineWidth = 6;
-      traceTrail();
-      context.stroke();
-    }
-
-    context.globalCompositeOperation = "lighter";
-    context.globalAlpha = 0.34 + pulse * 0.28;
-    context.fillStyle = "#42dfff";
-    context.beginPath();
-    context.arc(this.x, drawY, this.radius * (1.8 + pulse * 0.28), 0, Math.PI * 2);
-    context.fill();
-    context.globalCompositeOperation = "source-over";
-    context.globalAlpha = 1;
-    context.fillStyle = "#f06a32";
-    context.strokeStyle = "#ffd400";
-    context.lineWidth = 8;
-    context.beginPath();
-    context.arc(this.x, drawY, this.radius * 1.05, 0, Math.PI * 2);
-    context.fill();
-    context.stroke();
-    context.strokeStyle = "#fffbd1";
-    context.lineWidth = 3;
-    context.beginPath();
-    context.arc(this.x, drawY, this.radius * 0.82, 0, Math.PI * 2);
-    context.stroke();
-
-    for (let i = 0; i < 5; i += 1) {
-      const angle = this.spin + i * Math.PI * 0.4;
-      const innerX = this.x + Math.cos(angle) * this.radius * 1.1;
-      const innerY = drawY + Math.sin(angle) * this.radius * 1.1;
-      context.strokeStyle = i % 2 === 0 ? "#ffd400" : "#63efff";
-      context.lineWidth = 5;
-      context.beginPath();
-      context.moveTo(innerX, innerY);
-      context.lineTo(
-        this.x + Math.cos(angle + 0.22) * this.radius * 1.75,
-        drawY + Math.sin(angle + 0.22) * this.radius * 1.75
-      );
-      context.lineTo(
-        this.x + Math.cos(angle - 0.12) * this.radius * 2.25,
-        drawY + Math.sin(angle - 0.12) * this.radius * 2.25
-      );
-      context.stroke();
-    }
-
+    ShotArt.bolt(context, this, drawY);
     context.restore();
     if (debugMode) {
       context.strokeStyle = "rgba(255,0,0,0.7)";
