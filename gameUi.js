@@ -123,7 +123,7 @@ const GameUi = (() => {
     logo = document.createElement("canvas");
     logo.width = 1000;
     logo.height = 350;
-    const c = logo.getContext("2d");
+    const c = logo.getContext("2d", GAME_CANVAS_OPTIONS);
     c.translate(500, 160);
     c.rotate(-0.057);
     c.lineJoin = "round";

@@ -294,7 +294,11 @@ const BravesArt = (() => {
       return;
     }
     locks(c, a, "M-44 80Q-85 171 -50 197Q-68 210 -87 173Q-69 214 -100 233C-90 193 -164 166 -96 83Q-71 44 -12 42Q72 33 98 110Q122 128 99 174Q98 199 114 205Q70 203 78 154Q71 140 37 102L43 131Q27 128 19 99Q1 137 -24 149L-19 130Q-45 149 -66 146Z", 53, 173);
-    shape(c, "M-105 149Q-103 96 -26 73L-48 110 -44 93Q-78 106 -105 149M-95 149L-77 112 -80 132 -69 123ZM-26 135L8 73 4 111 -4 108ZM32 88Q75 85 88 134L67 106 63 112Z", shine);
+    // Fill each glint separately: the compound path can lose the canvas at small scales.
+    shape(c, "M-105 149Q-103 96 -26 73L-48 110 -44 93Q-78 106 -105 149Z", shine);
+    shape(c, "M-95 149L-77 112 -80 132 -69 123Z", shine);
+    shape(c, "M-26 135L8 73 4 111 -4 108Z", shine);
+    shape(c, "M32 88Q75 85 88 134L67 106 63 112Z", shine);
     if (job === "cleric") {
       line(c, "M-55 114Q-31 87 -14 64M13 63Q20 91 45 105M42 76Q70 78 85 116", base, 3);
       for (let i = 0;i < 6;i++) {
@@ -333,9 +337,18 @@ const BravesArt = (() => {
   }
 
   function head(c, a, behind = false) {
-    const tilt = a.mood === "defeat" ? 0.12: a.happy ? (a.job === "mage" ? 0.12: -0.055): a.mood === "hit" ? -0.17: a.stride*0.027;
-    part(c, a.faceX, 181+(a.mood === "defeat" ? 15: 0), tilt);
-    c.translate(0, -181);
+    if (a.happy) {
+      part(c, 0, 181, a.job === "mage" ? 0.12 : -0.055);
+      c.translate(0, -181);
+    } else {
+      // Keep the chin on the collar. Undo the body's shear before drawing hair, face and headgear.
+      const neck = 254;
+      const tilt = a.mood === "defeat" ? 0.09 : a.lean * 0.32 + a.stride * 0.012;
+      part(c, 0, neck);
+      c.transform(1, 0, a.lean * a.squash, 1, 0, 0);
+      c.rotate(tilt);
+      c.translate(0, -neck);
+    }
     hairBack(c, a, behind);
     if (behind) {
       c.restore();
@@ -561,10 +574,6 @@ const BravesArt = (() => {
     let elbowX = shoulderX + dx*0.5 + s*bend*(0.8-reachOut*0.94);
     let elbowY = 296 + dy*0.5 + bend*(0.16+Math.max(lift, reachOut)*0.64);
     if (hand.elbow) [elbowX, elbowY] = hand.elbow;
-    if (a.cradle && s === 1) {
-      elbowX = -30;
-      elbowY = big ? 319 : 295;
-    }
     const thickness = big ? (a.cradle ? 1.35 : 1.56) : fighter ? 1.09 : 1;
     const segment = (x, y, tx, ty, size) => {
       part(c, x, y, Math.atan2(x-tx, ty-y), thickness*size, Math.max(40, Math.hypot(tx-x, ty-y)+2)/85);
@@ -790,6 +799,23 @@ const BravesArt = (() => {
     }
   }
 
+  function smoothStep(t) {
+    t = Math.max(0, Math.min(1, t));
+    return t*t*(3-2*t);
+  }
+
+  // Both palms and the held ball use this point, relative to the player's feet.
+  function grip(p) {
+    if (p.state === "throwing" && p.throwPhase === "windup") {
+      return p.throwKind === "shoot" ? {x: -62, y: -126, wind: true} : {x: -52, y: -92, wind: true};
+    }
+    if (p.state === "catching" || p.catchSuccessTimer > 0) {
+      const tuck = smoothStep(p.catchSuccessTimer / 0.12);
+      return {x: 34-24*tuck, y: -48+14*tuck, cradle: true};
+    }
+    return {x: 34, y: -48};
+  }
+
   function hands(a, ball) {
     const p = a.player;
     const hand = (x, y, angle = 0, size = a.big ? 1.32: 1, elbow) => ({x, y, angle, size, elbow});
@@ -807,10 +833,17 @@ const BravesArt = (() => {
       }
     }
     if (a.mood === "out" || a.mood === "hit") return [palm(-177, 229, -1.1), palm(172, 230, 1.05)];
-    if (a.release && !p.hasBall) return [hand(-113, 388), palm(233, 241, -0.38, a.big ? 1.3: 1.1)];
+    if (a.release) {
+      const reach = a.reach;
+      const lift = p.throwKind === "shoot" ? 113 : 78;
+      return [
+        hand(a.big ? -143 : -113, 388),
+        palm(125+108*reach, 354-lift*reach, -0.38*reach, a.big ? 1.3 : 1.1)
+      ];
+    }
     if (p.hasBall) {
       const {x, y, r} = ball;
-      if (a.cradle) return [palm(x-r*0.81, y+r*0.73, 0.26), palm(x+r*0.65, y+r*0.89, -0.72)];
+      if (a.cradle) return [palm(x-r*0.91, y+r*0.5, -0.15), palm(x+r*0.91, y+r*0.5, -1.85)];
       if (a.wind) return [palm(x-r*0.18, y+r*0.91, 0.1, 1.09), hand(164, 298, -0.12)];
       return [a.mood === "windup" || a.mood === "special" ? palm(x-r*0.9, y+r*0.45): hand(a.big ? -143: -108, 385), palm(x+r*0.16, y+r*0.97, 0.12, 1.15)];
     }
@@ -845,9 +878,10 @@ const BravesArt = (() => {
     const portrait = mood === "select";
     const happy = portrait || mood === "victory";
     const duck = player.dodgeType === "duck" && player.dodgeTimer > 0;
-    const wind = player.state === "throwing" && player.throwPhase === "windup";
-    const release = player.state === "throwing" && player.throwPhase === "release";
-    const cradle = player.hasBall && !wind && (player.state === "catching" || player.catchSuccessTimer > 0);
+    const hold = player.hasBall ? grip(player) : null;
+    const wind = hold?.wind, cradle = hold?.cradle;
+    const release = player.state === "throwing" && !player.hasBall;
+    const shooting = player.throwKind === "shoot";
     const moving = !happy && mood !== "defeat" && !duck && Math.hypot(player.vx, player.vy) > 15;
     const dash = moving && player.isDashing;
     const stride = moving ? Math.sin(time/(dash ? 72: 116)+player.x*0.018)*(dash ? 1: 0.63) : 0;
@@ -855,6 +889,21 @@ const BravesArt = (() => {
     const leap = Math.min(1, player.jumpZ/24);
     const landing = player.jumpVelocity < 0 ? Math.max(0, 1-player.jumpZ/26) : 0;
     const flow = (dash ? 0.95: moving ? 0.45: leap*0.32);
+
+    // Shift weight before the release, then ease back into the current stride.
+    const travel = dash ? 0.09 : moving ? 0.04 : 0;
+    const follow = shooting ? 0.108 : 0.076;
+    const reach = release ? smoothStep(player.throwTimer / (shooting ? 0.18 : 0.14)) : 0;
+    let lean = travel;
+    if (mood === "defeat") lean = -0.06;
+    else if (wind) {
+      const back = shooting ? -0.025 : 0.015;
+      const shift = smoothStep(((shooting ? 0.41 : 0.31)-player.throwTimer)/0.12);
+      lean = back + (follow-back)*shift;
+    } else if (release) {
+      lean += (follow-travel)*reach;
+    }
+    const squash = duck ? 0.72 : mood === "out" ? 0.8 : 1-landing*0.075;
     const variant = job !== "archer" ? 0: player.name === "ルイ" ? 2: player.name === "レイ" ? 1: 0;
     const tone = variant === 2 ? forest: variant === 1 ? lime: cloth[job];
     const flesh = big ? ["#ffcf8b", "#ffa35c", "#d46b37"]: ["#fff1c3", "#ffcd93", "#f7a36b"];
@@ -862,21 +911,17 @@ const BravesArt = (() => {
       player, job, big, mood, portrait, happy, time, stride, wave, flow, moving, leap, duck,
       wind, release, cradle, variant, tone, hairTone: hair[job], flesh, skin: ramp(c, -39, 122, 29, 263, ...flesh),
       accent: variant === 2 ? "#df6934": variant === 1 ? "#fff6a2": "#ffcb20",
-      faceX: cradle ? 71: wind ? 16: release ? 12: 0
+      lean, squash, reach
     };
 
     // Fit the original foot anchor and local scale; no changes to player or ball coordinates.
     const unit = job === "mage" ? 0.282: job === "paladin" ? 0.276: 0.258;
-    const yScale = unit * (duck ? 0.72: mood === "out" ? 0.8: 1-landing*0.075);
-    const lean = cradle ? 0.223: wind ? -0.06: release ? 0.23: mood === "defeat" ? -0.08: dash ? 0.164: moving ? 0.068: 0;
+    const yScale = unit * squash;
     const foot = 27;
     const rise = 9*Math.abs(stride);
-    // Inverse of the torso transform at Player.drawHeldBall's unchanged grip points.
-    const shooting = player.throwKind === "shoot";
-    const ballY = wind ? (shooting ? -126 : -92) : cradle ? (player.catchSuccessTimer > 0 ? -108 : -130) : -48;
-    const ballX = wind ? (shooting ? -62 : -44) : cradle ? 0 : 34;
-    const ball = player.hasBall ? {
-      x: (ballX+(ballY-foot)*lean)/unit, y: 600+(ballY-foot)/yScale+rise,
+    // Invert the torso transform to keep the hands on the grip during movement.
+    const ball = hold ? {
+      x: (hold.x+(hold.y-foot)*lean)/unit, y: 600+(hold.y-foot)/yScale+rise,
       r: 24/player.getCharacterVisualScale()/unit
     } : null;
     const [left, right] = hands(a, ball);
@@ -910,5 +955,5 @@ const BravesArt = (() => {
     c.restore();
   }
 
-  return { draw };
+  return { draw, grip };
 })();

@@ -541,6 +541,10 @@ const SPIRIT_GAIN_CONFIG = {
 const SPIRIT_GAIN_RATE_SCALE = 0.5;
 const CPU_CATCH_DURATION_SCALE = 1.2;
 
+// Prefer software rasterization: scaled player paths can reset the accelerated canvas.
+// Use the same hint on drawImage sources; setting it on the screen alone still loses frames.
+const GAME_CANVAS_OPTIONS = { willReadFrequently: true };
+
 const GAME_CONFIG = {
   width: 1440,
   height: 720,
@@ -625,8 +629,8 @@ const GAME_CONFIG = {
 class DodgeballGame {
   constructor() {
     this.canvas = document.getElementById("gameCanvas");
-    this.context = this.canvas.getContext("2d");
-    this.fieldRenderer = new FieldRenderer();
+    this.context = this.canvas.getContext("2d", GAME_CANVAS_OPTIONS);
+    this.fieldRenderer = new FieldRenderer(this.canvas);
     this.input = new InputManager();
     this.state = "pressStart";
     this.gameMode = "single";
@@ -5761,6 +5765,8 @@ class DodgeballGame {
         this.startScreenShake(6 + Math.min(5, caughtShotDamage / 24), 0.12);
         this.spawnCatchResultLabel(catcher, "CATCH", "#8fffe8");
       }
+      // pickUp cleared the thrower; the ball is no longer available to other catchers.
+      return;
     }
   }
 
@@ -10070,13 +10076,8 @@ class DodgeballGame {
     const context = this.context;
     const ratio = this.hellfireFlashTimer / Math.max(0.01, this.hellfireFlashDuration || 0.36);
     const progress = 1 - ratio;
-    const alpha = Math.max(0, ratio) * 0.42;
 
     context.save();
-    context.globalCompositeOperation = "source-over";
-    context.fillStyle = `rgba(3, 0, 8, ${alpha})`;
-    context.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
-
     context.globalCompositeOperation = "lighter";
     const centerX = GAME_CONFIG.width * 0.5;
     const centerY = GAME_CONFIG.height * 0.45;

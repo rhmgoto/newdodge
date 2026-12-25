@@ -1,6 +1,6 @@
 // The field is painted at native canvas resolution. Only the current arena is cached.
 class FieldRenderer {
-  constructor() {
+  constructor(canvas) {
     const load = name => {
       const image = new Image();
       image.src = "assets/courts/" + name + ".webp";
@@ -11,6 +11,22 @@ class FieldRenderer {
     this.sky = load("sky-temple");
     this.frieze = load("temple-frieze");
     this.cache = null;
+    this.watchContext(canvas);
+  }
+
+  watchContext(canvas, field) {
+    // A restored canvas is empty, even when its size and the selected arena haven't changed.
+    const invalidate = () => {
+      if (!field || this.cache === field) this.cache = null;
+    };
+    canvas.addEventListener("contextlost", invalidate);
+    canvas.addEventListener("contextrestored", invalidate);
+  }
+
+  layerIsValid(field) {
+    const ctx = field.layer.getContext("2d", GAME_CANVAS_OPTIONS);
+    // A canvas reset also drops build()'s padding transform. No pixel readback needed.
+    return !ctx.isContextLost?.() && ctx.getTransform().e === field.pad;
   }
 
   prepareSchool(game) {
@@ -38,15 +54,17 @@ class FieldRenderer {
   }
 
   draw(game, view, theme) {
+    const ctx = game.context;
+    if (ctx.isContextLost?.()) return;
     const state = this.imageState(theme);
     const old = this.cache;
     if (!old || old.theme !== theme || old.state !== state || old.scale !== view.scale ||
-        old.x !== view.x || old.y !== view.y || old.offsetX !== view.offsetX || old.offsetY !== view.offsetY) {
+        old.x !== view.x || old.y !== view.y || old.offsetX !== view.offsetX || old.offsetY !== view.offsetY ||
+        old.w !== game.canvas.width || old.h !== game.canvas.height || !this.layerIsValid(old)) {
       this.cache = this.build(game, view, theme, state);
     }
 
     // Undo only the camera transform, not the existing screen shake.
-    const ctx = game.context;
     const field = this.cache;
     const t = performance.now() / 1000;
     ctx.save();
@@ -72,7 +90,7 @@ class FieldRenderer {
     const w = game.canvas.width, h = game.canvas.height;
     const pad = 32; // Includes the largest impact shake.
     const layer = this.surface(w + pad * 2, h + pad * 2);
-    const ctx = layer.getContext("2d");
+    const ctx = layer.getContext("2d", GAME_CANVAS_OPTIONS);
     ctx.translate(pad, pad);
     ctx.imageSmoothingQuality = "medium";
 
@@ -104,6 +122,7 @@ class FieldRenderer {
       else this.paving(ctx, field);
     }
     this.markings(ctx, field);
+    this.watchContext(layer, field);
     return field;
   }
 
@@ -156,7 +175,7 @@ class FieldRenderer {
     ctx.save();
     if (theme === "school") {
       const lime = this.surface(64, 64);
-      const dust = lime.getContext("2d");
+      const dust = lime.getContext("2d", GAME_CANVAS_OPTIONS);
       dust.fillStyle = "#fffef2";
       dust.fillRect(0, 0, 64, 64);
       for (let i = 0; i < 800; i++) {
@@ -236,9 +255,9 @@ class FieldRenderer {
       }
       f.torches = [center - 44, center + 44, center - 393, center + 393];
       f.smoke = this.surface(50, 50);
-      this.wash(f.smoke.getContext("2d"), 25, 25, 25, 25, "#d1b5c7");
+      this.wash(f.smoke.getContext("2d", GAME_CANVAS_OPTIONS), 25, 25, 25, 25, "#d1b5c7");
       f.glow = this.surface(120, 110);
-      this.wash(f.glow.getContext("2d"), 60, 55, 60, 55, "#ff6505a8");
+      this.wash(f.glow.getContext("2d", GAME_CANVAS_OPTIONS), 60, 55, 60, 55, "#ff6505a8");
       f.sparks = Array.from({ length: 46 }, () =>
         ({ x: random() * w, y: random(), phase: random() * 6.28, speed: 0.12 + random() * 0.3 }));
       return;
@@ -318,7 +337,7 @@ class FieldRenderer {
     }
     // Worn running lanes: scuffs, displaced dust and interrupted shoe treads.
     const wear = this.surface(150, 42);
-    this.wash(wear.getContext("2d"), 75, 21, 75, 21, "#b0642b21");
+    this.wash(wear.getContext("2d", GAME_CANVAS_OPTIONS), 75, 21, 75, 21, "#b0642b21");
     for (let i = 0; i < 54; i++) {
       const [x, y] = grid((i % 2 ? 0.23 : 0.77) + (random() - 0.5) * 0.55, random());
       const rx = 38 + random() * 86, ry = 9 + random() * 26;
@@ -350,7 +369,7 @@ class FieldRenderer {
       ctx.restore();
     }
     const grain = this.surface(193, 149);
-    const specks = grain.getContext("2d");
+    const specks = grain.getContext("2d", GAME_CANVAS_OPTIONS);
     for (let i = 0; i < 470; i++) {
       specks.fillStyle = i % 2 ? "#fff5ba65" : "#7e401c33";
       specks.fillRect(random() * grain.width, random() * grain.height, 0.45 + random() * 1.25, 0.85);
@@ -361,7 +380,7 @@ class FieldRenderer {
     ctx.fillRect(-pad, edge, width, 25);
     // Soft leaf shadows from the trees beyond the sidelines.
     const shadow = this.surface(80, 44);
-    this.wash(shadow.getContext("2d"), 40, 22, 40, 22, "#4b392419");
+    this.wash(shadow.getContext("2d", GAME_CANVAS_OPTIONS), 40, 22, 40, 22, "#4b392419");
     for (const side of [0, w]) {
       for (let i = 0; i < 130; i++) {
         const y = random() * h;
@@ -614,7 +633,7 @@ class FieldRenderer {
   // Feather actual painted cloud banks once, then slide the cached sprites independently.
   cloud(image, x, y, w, h) {
     const sprite = this.surface(w,h);
-    const ctx = sprite.getContext("2d");
+    const ctx = sprite.getContext("2d", GAME_CANVAS_OPTIONS);
     if (!this.ready(image)) return sprite;
     ctx.drawImage(image,x,y,w,h,0,0,w,h);
     ctx.globalCompositeOperation = "destination-in";
@@ -640,7 +659,7 @@ class FieldRenderer {
     f.far = this.cloud(this.sky, 646, 384, 335, 112);
     f.low = this.cloud(this.sky, 0, 570, 550, 315);
     f.rays = this.surface(960, Math.floor(f.top) - 2);
-    const sun = f.rays.getContext("2d");
+    const sun = f.rays.getContext("2d", GAME_CANVAS_OPTIONS);
     sun.fillStyle = this.gradient(sun,0,0,475,380,["#fffede94","#fffcdc3a","#fffdee00"]);
     for (let i=0;i<7;i++) {
       const a = i*95 + random()*44;

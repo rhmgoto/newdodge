@@ -2376,7 +2376,11 @@ class Player {
     const floatOffset = this.isAlienStyle() ? this.getAlienFloatOffset() * scale : 0;
     let bx = this.x + this.facing * 34 * scale;
     let by = this.y - this.jumpZ - 48 * scale - floatOffset;
-    if (this.state === "throwing" && this.throwPhase === "windup") {
+    if (this.isBravesStyle()) {
+      const grip = BravesArt.grip(this);
+      bx = this.x + this.facing * grip.x * scale;
+      by = this.y - this.jumpZ + grip.y * scale;
+    } else if (this.state === "throwing" && this.throwPhase === "windup") {
       bx = this.x - this.facing * (this.throwKind === "shoot" ? 62 : 44) * scale;
       by = this.y - this.jumpZ - (this.throwKind === "shoot" ? 126 : 92) * scale - floatOffset;
     } else if (this.state === "catching" || this.catchSuccessTimer > 0) {
